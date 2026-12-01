@@ -1,4 +1,5 @@
 import { parseDate } from './schedule.js';
+import { createFriendMessages } from './friend-messages.js';
 
 const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
 
@@ -30,23 +31,25 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   let state;
   let epoch = 0;
   let refreshId = 0;
-  let shareUrl = '';
   let usernameEdited = false;
   let selectedFriend;
   let shared;
   let shareRefreshId = 0;
+  const messages = createFriendMessages({ api, get, accountHeader });
 
   const create = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
   const call = (action, body) => api('friends/' + action, body, accountHeader());
   const resolutionDates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-  function resolutionRows(goals, empty) {
+  function resolutionRows(goals, empty, pending = new Set()) {
     return goals.length ? goals.map(goal => {
       const row = create('li', '');
       const dates = [goal.start, goal.end].filter(value => /^\d{4}-\d{2}-\d{2}$/.test(value || ''))
         .map(parseDate).filter(date => !Number.isNaN(date.getTime()));
-      const detail = create('span', [goal.category, dates.length === 2 && dates[0] <= dates[1]
-        ? resolutionDates.formatRange(dates[0], dates[1]) : dates.map(date => resolutionDates.format(date)).join('')].filter(Boolean).join(' · '));
+      const schedule = dates.length === 2 && dates[0] <= dates[1]
+        ? resolutionDates.formatRange(dates[0], dates[1]) : dates.map(date => resolutionDates.format(date)).join(' – ');
+      const detail = create('span', [goal.category, schedule, pending.has(goal.id) ? 'Awaiting acceptance' : '']
+        .filter(Boolean).join(' · '));
       detail.className = 'friend-resolution-detail';
       row.append(create('strong', goal.title), detail);
       return row;
@@ -69,7 +72,9 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     get('friend-given-heading').textContent = 'You shared with ' + name;
     get('friend-received').replaceChildren(...resolutionRows(shared.received, 'No resolutions shared with you yet.'));
     const selections = new Set(shared.shared);
-    get('friend-given').replaceChildren(...resolutionRows(shared.own.filter(goal => selections.has(goal.id)), 'You haven’t shared any resolutions with this friend.'));
+    get('friend-given').replaceChildren(...resolutionRows(
+      shared.own.filter(goal => selections.has(goal.id)), 'You haven’t shared any resolutions with this friend.', new Set(shared.pending)
+    ));
   }
 
   async function refreshSharing() {
@@ -91,6 +96,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   function selectFriend(friend) {
     const changed = friend?.id !== selectedFriend?.id;
     selectedFriend = friend;
+    messages.show(friend, active);
     if (changed) {
       shareRefreshId++;
       shared = undefined;
@@ -205,7 +211,6 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       inviteDialog.close();
       shareDialog.close();
       link.value = '';
-      shareUrl = '';
       get('friend-link-actions').hidden = true;
       requestForm.reset();
       profileForm.reset();
@@ -348,15 +353,14 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       if (current !== epoch) return;
       const url = new URL('/', location.origin);
       url.hash = new URLSearchParams({ friend: result.invite }).toString();
-      shareUrl = url.href;
-      link.value = inviteMessage + '\n\n' + shareUrl;
+      link.value = inviteMessage + '\n\n' + url.href;
       get('friend-link-actions').hidden = false;
     });
   };
   const share = get('friend-share');
   share.hidden = typeof navigator.share !== 'function';
   share.onclick = async () => {
-    try { await navigator.share({ text: inviteMessage, url: shareUrl }); }
+    try { await navigator.share({ text: link.value }); }
     catch (error) { if (error.name !== 'AbortError') dialogStatus.textContent = 'Use Copy invite to share the message.'; }
   };
   get('friend-copy').onclick = async () => {

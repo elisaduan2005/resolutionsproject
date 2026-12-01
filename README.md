@@ -62,9 +62,11 @@ Sign in and open **Add friend** to choose a unique username. Send a request by u
 
 In **Friends**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a resolution and save to stop sharing it with that friend. Your check-in history stays private.
 
-Use **New friend resolution** to create a resolution from the Friends tab. Choose the friends who should see it under **Share with**. The resolution also appears in your own tracker.
+Use **New friend resolution** to create a resolution from the Friends tab. Choose the friends who should see it under **Share with**. Each friend gets an invitation on **Weekly check-in**. Once they accept, the resolution appears in both weekly planners for its scheduled dates, labeled with the other person’s username. The recipient sees the schedule, and the creator manages the resolution and check-ins. Existing shares also require acceptance after the update.
 
 Share invites from the same hosted Resolve site your friends use. Links from `localhost` work on your own device.
+
+Choose an accepted friend to open **Messages**. Conversations are visible to the two participants and refresh while the Friends tab is open. **Share invite** and **Copy invite** both include the full invitation text and link.
 
 ## Render deployment
 

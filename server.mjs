@@ -48,8 +48,8 @@ if (!db.prepare('PRAGMA table_info(google_flows)').all().some(column => column.n
 }
 
 const friends = createFriends(db);
-const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'share', 'new-resolution']);
-const assets = new Map([['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']]]);
+const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'share', 'new-resolution', 'answer-resolution', 'messages']);
+const assets = new Map([['/', ['index.html', 'text/html']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const accountSession = account => ({ email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -328,6 +328,18 @@ createServer(async (req, res) => {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see shared resolutions.' });
       const friend = new URL(req.url, 'http://localhost').searchParams.get('friend');
       const { status, body } = friends.sharedResolutions(account.id, Number(friend));
+      return json(res, status, body);
+    }
+    if (req.method === 'GET' && path === '/api/friends/weekly-shares') {
+      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see resolution invitations.' });
+      const { status, body } = friends.weeklyShares(account.id);
+      return json(res, status, body);
+    }
+    if (req.method === 'GET' && path === '/api/friends/messages') {
+      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see messages.' });
+      const parameters = new URL(req.url, 'http://localhost').searchParams;
+      const before = parameters.has('before') ? Number(parameters.get('before')) : undefined;
+      const { status, body } = friends.messages(account.id, Number(parameters.get('friend')), before);
       return json(res, status, body);
     }
     if (req.method === 'GET' && path === '/api/session') {

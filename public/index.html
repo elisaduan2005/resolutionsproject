@@ -90,6 +90,11 @@
       <label class="jump-date">Jump to date <input id="jump-date" type="date"></label>
       </div>
       <div id="check-in" role="tabpanel" aria-labelledby="check-in-tab">
+        <section id="resolution-invitations" class="resolution-invitations" aria-labelledby="resolution-invitations-heading" hidden>
+          <h3 id="resolution-invitations-heading">Resolution invitations</h3>
+          <p id="resolution-invite-status" role="status"></p>
+          <ul id="resolution-invite-list" class="friends-list"></ul>
+        </section>
         <div class="grid-scroll"><table id="grid"></table></div>
         <div id="overview" class="overview" hidden></div>
         <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off scheduled dates. For flexible weekly goals, choose any day in the week.</p>
@@ -134,6 +139,21 @@
               <section><h3 id="friend-received-heading"></h3><ul id="friend-received" class="friends-list"></ul></section>
               <section><h3 id="friend-given-heading"></h3><ul id="friend-given" class="friends-list"></ul></section>
             </div>
+            <section id="friend-messages" class="friend-messages" aria-labelledby="friend-messages-heading" hidden>
+              <h3 id="friend-messages-heading">Messages</h3>
+              <div id="friend-message-scroll" class="friend-message-scroll" tabindex="0" aria-label="Conversation">
+                <button id="friend-load-messages" class="button outline" type="button" hidden>Load earlier messages</button>
+                <ol id="friend-message-list"></ol>
+              </div>
+              <p id="friend-message-status" role="status"></p>
+              <form id="friend-message-form" action="/api/friends/messages" method="post">
+                <label for="friend-message-body">Message</label>
+                <div class="friend-message-compose">
+                  <textarea id="friend-message-body" name="body" rows="2" maxlength="1000" required></textarea>
+                  <button class="button primary" type="submit">Send</button>
+                </div>
+              </form>
+            </section>
           </div>
         </div>
       </section>

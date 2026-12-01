@@ -70,6 +70,10 @@ let newFriendGoalId = '';
 let accountMode = 'login';
 let saveQueue = Promise.resolve();
 let authPending = false;
+const emptyWeeklyShares = { outgoing: [], received: [], pending: [] };
+let weeklyShares = emptyWeeklyShares;
+let weeklyShareRequest;
+let weeklyShareAnswering = false;
 
 async function api(path, data, headers = {}) {
   const options = data === undefined ? { headers } : {
@@ -241,13 +245,16 @@ function render() {
   flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
   get('progress-copy').textContent = planned ? `${completed} of ${planned} check-ins complete` : 'No check-ins in this period';
   if (plannerTab !== 'check-in') return;
+  renderResolutionInvitations();
   if (!weekly) { renderOverview(start); return; }
+  const received = weeklyShares.received.filter(({ goal }) => goal.start && goal.end && goal.start <= dates[6] && goal.end >= dates[0]);
+  const rows = [...active.map(goal => ({ goal })), ...received];
   const filters = ['All resolutions', ...Object.keys(categories)];
   get('filters').replaceChildren(...filters.map(name => {
     const button = element('button', 'filter');
     button.type = 'button';
     button.setAttribute('aria-pressed', category === name);
-    button.append(icon(name), document.createTextNode(name), element('span', 'count', active.filter(goal => name === 'All resolutions' || goal.category === name).length));
+    button.append(icon(name), document.createTextNode(name), element('span', 'count', rows.filter(({ goal }) => name === 'All resolutions' || goal.category === name).length));
     button.onclick = () => { category = name; render(); };
     return button;
   }));
@@ -266,35 +273,56 @@ function render() {
   });
 
   const body = grid.createTBody();
-  const visible = active.filter(goal => category === 'All resolutions' || goal.category === category);
+  const visible = rows.filter(({ goal }) => category === 'All resolutions' || goal.category === category);
   if (!visible.length) {
     const cell = body.insertRow().insertCell();
     cell.colSpan = 8;
     cell.className = 'empty';
     cell.textContent = 'No resolutions in this view.';
   }
-  for (const goal of visible) {
+  for (const { goal, username } of visible) {
     const row = body.insertRow();
     const heading = element('th');
     heading.scope = 'row';
-    const [tone, tint] = categories[goal.category];
+    const [tone, tint] = categories[goal.category] || categories.Personal;
     heading.style.setProperty('--tone', tone);
     heading.style.setProperty('--tint', tint);
-    const edit = element('button', 'goal-link', goal.title);
-    edit.type = 'button';
-    edit.setAttribute('aria-label', 'Edit ' + goal.title);
-    edit.onclick = () => openGoal(goal);
+    const title = username ? element('strong', 'goal-link', goal.title) : element('button', 'goal-link', goal.title);
+    if (!username) {
+      title.type = 'button';
+      title.setAttribute('aria-label', 'Edit ' + goal.title);
+      title.onclick = () => openGoal(goal);
+    }
     const tag = element('span', 'tag');
-    tag.append(icon(goal.category), document.createTextNode(goal.category));
-    heading.append(edit, tag, element('span', 'duration', durations[goal.duration]), element('span', 'schedule', repeatLabel(goal)));
+    if (categories[goal.category]) tag.append(icon(goal.category), document.createTextNode(goal.category));
+    heading.append(title);
+    if (tag.childNodes.length) heading.append(tag);
+    heading.append(element('span', 'duration', durations[goal.duration]), element('span', 'schedule', repeatLabel(goal)));
+    if (username) {
+      heading.append(element('span', 'goal-sharing', 'Shared by @' + username));
+    } else {
+      const recipients = weeklyShares.outgoing.filter(share => share.goal === goal.id);
+      const accepted = recipients.filter(share => share.accepted).map(share => '@' + share.username);
+      const pending = recipients.filter(share => !share.accepted).map(share => '@' + share.username);
+      if (accepted.length) heading.append(element('span', 'goal-sharing', 'Shared with ' + accepted.join(', ')));
+      if (pending.length) heading.append(element('span', 'goal-sharing', 'Awaiting acceptance from ' + pending.join(', ')));
+    }
     row.append(heading);
-    const end = endDate(goal);
+    const end = username ? goal.end : endDate(goal);
     dates.forEach((date, index) => {
       const cell = row.insertCell();
       const key = occurrenceKey(goal, days[index], end);
-      if (!key) {
+      if (!key || (username && goal.repeat === 'flex' && date !== (key < goal.start ? goal.start : key))) {
         cell.className = 'inactive';
         cell.textContent = '—';
+        return;
+      }
+      if (username) {
+        cell.className = 'shared-day';
+        const marker = element('span', '', '•');
+        marker.setAttribute('role', 'img');
+        marker.setAttribute('aria-label', 'Scheduled');
+        cell.append(marker);
         return;
       }
       const checkbox = element('input');
@@ -314,6 +342,67 @@ function render() {
       };
       cell.append(checkbox);
     });
+  }
+}
+
+function renderResolutionInvitations() {
+  const section = get('resolution-invitations');
+  section.hidden = !weeklyShares.pending.length;
+  get('resolution-invite-list').replaceChildren(...weeklyShares.pending.map(invite => {
+    const row = element('li');
+    const label = element('div');
+    label.append(element('strong', '', invite.title), element('small', '', 'From @' + invite.username));
+    const actions = element('div', 'friend-buttons');
+    for (const accept of [true, false]) {
+      const button = element('button', accept ? 'button primary' : 'button outline', accept ? 'Accept' : 'Decline');
+      button.type = 'button';
+      button.setAttribute('aria-label', (accept ? 'Accept ' : 'Decline ') + invite.title + ' from @' + invite.username);
+      button.onclick = async () => {
+        if (weeklyShareAnswering) return;
+        weeklyShareAnswering = true;
+        const request = Symbol();
+        weeklyShareRequest = request;
+        for (const action of section.querySelectorAll('button')) action.disabled = true;
+        const status = get('resolution-invite-status');
+        status.textContent = '';
+        try {
+          const result = await api('friends/answer-resolution', { owner: invite.owner, goal: invite.id, accept }, accountHeader());
+          if (weeklyShareRequest !== request) return;
+          weeklyShares = result;
+          render();
+        } catch (error) {
+          if (weeklyShareRequest === request) status.textContent = error.message;
+        } finally {
+          if (weeklyShareRequest === request) {
+            weeklyShareRequest = undefined;
+            weeklyShareAnswering = false;
+            for (const action of section.querySelectorAll('button')) action.disabled = false;
+          }
+        }
+      };
+      actions.append(button);
+    }
+    row.append(label, actions);
+    return row;
+  }));
+}
+
+async function refreshWeeklyShares() {
+  if (!email || plannerTab !== 'check-in' || weeklyShareRequest || document.hidden) return;
+  const request = Symbol();
+  weeklyShareRequest = request;
+  try {
+    const result = await api('friends/weekly-shares', undefined, accountHeader());
+    if (weeklyShareRequest !== request || JSON.stringify(result) === JSON.stringify(weeklyShares)) return;
+    weeklyShares = result;
+    if (plannerTab === 'check-in') render();
+  } catch (error) {
+    if (weeklyShareRequest === request && error.status === 401) {
+      weeklyShares = emptyWeeklyShares;
+      if (plannerTab === 'check-in') render();
+    }
+  } finally {
+    if (weeklyShareRequest === request) weeklyShareRequest = undefined;
   }
 }
 
@@ -517,11 +606,16 @@ get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'regis
 function applySession(session) {
   email = session.email || '';
   tracker = session.tracker || guestTracker();
+  weeklyShares = emptyWeeklyShares;
+  weeklyShareRequest = undefined;
+  weeklyShareAnswering = false;
+  get('resolution-invite-status').textContent = '';
   applyTheme(email ? session.theme : guestTheme);
   resetCalendar();
   offset = 0;
   category = 'All resolutions';
   render();
+  void refreshWeeklyShares();
 }
 accountForm.onsubmit = async event => {
   event.preventDefault();
@@ -565,6 +659,7 @@ plannerTabs.forEach((tab, index) => {
       view = 'week';
     }
     render();
+    void refreshWeeklyShares();
   };
   tab.onkeydown = event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -828,6 +923,8 @@ calendarConnect.onclick = async () => {
   }
 };
 setInterval(refreshCalendar, 60_000);
+setInterval(refreshWeeklyShares, 30_000);
+document.addEventListener('visibilitychange', refreshWeeklyShares);
 document.addEventListener('visibilitychange', refreshCalendar);
 setInterval(refreshSync, 60_000);
 setInterval(() => { if (syncState?.pending) refreshSync(); }, 5_000);
