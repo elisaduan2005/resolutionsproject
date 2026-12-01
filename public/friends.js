@@ -3,7 +3,7 @@ import { createFriendMessages } from './friend-messages.js';
 
 const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
 
-export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, leaveSharedResolution }) {
+export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, leaveSharedResolution, chatFriend }) {
   const storageKey = 'resolve-friend-invite';
   const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
   let invite = /^[a-f0-9]{48}$/.test(fragment || '') ? fragment : '';
@@ -27,8 +27,11 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   const removeFriend = get('friend-remove');
   const manageSharing = get('friend-share-resolutions');
   const shareStatus = get('friend-resolutions-status');
+  const chatPanel = get('chat');
+  const resolutionsPanel = get('friend-resolutions');
+  const friendsPanel = get('friends');
   let email = '';
-  let active = false;
+  let active = '';
   let state;
   let epoch = 0;
   let refreshId = 0;
@@ -86,16 +89,20 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       ['@' + selectedFriend.username, shared.progress.friend],
     ].map(([name, progress]) => {
       const { planned, done } = progress;
+      const fraction = planned ? done / planned : 0;
       const card = create('div', '');
-      card.append(create('h4', name));
-      if (planned) {
-        const bar = create('progress', '');
-        bar.max = planned;
-        bar.value = done;
-        bar.setAttribute('aria-label', name + ' weekly check-ins');
-        card.append(bar);
+      const flower = create('div', '');
+      flower.className = 'friend-flower';
+      flower.setAttribute('aria-hidden', 'true');
+      const petals = 12;
+      for (let index = 0; index < petals; index++) {
+        const petal = create('span', '');
+        petal.style.setProperty('--turn', index / petals + 'turn');
+        petal.classList.toggle('filled', index < Math.round(fraction * petals));
+        flower.append(petal);
       }
-      card.append(create('p', progressText(progress)));
+      const label = planned ? Math.round(fraction * 100) + '%' : 'No check-ins scheduled';
+      card.append(create('h4', name), flower, create('strong', label), create('p', progressText(progress)));
       return card;
     }));
   }
@@ -103,7 +110,6 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   function drawSharing() {
     get('friend-resolutions-heading').textContent = selectedFriend ? '@' + selectedFriend.username : 'Friend resolutions';
     get('friend-new-resolution').hidden = !selectedFriend;
-    removeFriend.hidden = !selectedFriend;
     drawProgress();
     manageSharing.hidden = !shared?.own.length;
     get('friend-shared-resolutions').hidden = !shared;
@@ -124,7 +130,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   }
 
   async function refreshSharing() {
-    if (!active || !selectedFriend) return;
+    if (active !== 'friend-resolutions' || !selectedFriend) return;
     const id = ++shareRefreshId;
     try {
       const week = dateKey(weekFor(new Date()));
@@ -145,7 +151,10 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   function selectFriend(friend) {
     const changed = friend?.id !== selectedFriend?.id;
     selectedFriend = friend;
-    messages.show(friend, active);
+    messages.show(friend, active === 'chat');
+    get('friend-messages-heading').textContent = friend ? 'Chat with @' + friend.username : 'Chat';
+    get('friend-chat-empty').hidden = Boolean(friend) || !email;
+    removeFriend.hidden = !friend;
     if (changed) {
       shareRefreshId++;
       shared = undefined;
@@ -165,7 +174,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       row.append(button);
       return row;
     }));
-    drawSharing();
+    if (active === 'friend-resolutions') drawSharing();
   }
 
   function listRows(rows, actions = {}) {
@@ -193,7 +202,9 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
 
   function draw() {
     get('friends-sign-in').hidden = Boolean(email);
-    selectFriend(state?.friends.find(friend => friend.id === selectedFriend?.id) || state?.friends[0]);
+    const linkedFriend = active === 'chat' && state?.friends.find(friend => friend.id === chatFriend);
+    if (active === 'chat' && state) chatFriend = undefined;
+    selectFriend(linkedFriend || state?.friends.find(friend => friend.id === selectedFriend?.id) || state?.friends[0]);
     const incoming = get('friend-incoming');
     const outgoing = get('friend-outgoing');
     incoming.hidden = !state?.incoming.length;
@@ -266,12 +277,22 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       profileForm.reset();
       usernameEdited = false;
     }
-    const opening = selected && (!active || changedAccount);
-    const closing = active && !selected;
+    const changedView = selected !== active;
+    if (changedView && active === 'friend-resolutions') {
+      shareRefreshId++;
+      shareDialog.close();
+    }
     active = selected;
-    get('friends').hidden = !selected;
-    if (opening || changedAccount || closing) draw();
-    if (opening) void refresh();
+    chatPanel.hidden = selected !== 'chat';
+    resolutionsPanel.hidden = selected !== 'friend-resolutions';
+    if (changedView && selected) {
+      const panel = selected === 'chat' ? chatPanel : resolutionsPanel;
+      if (friendsPanel.parentElement !== panel) panel.append(friendsPanel);
+      get('friend-chat-content').hidden = selected !== 'chat';
+      get('friend-resolution-content').hidden = selected !== 'friend-resolutions';
+    }
+    if (changedView || changedAccount) draw();
+    if (selected && (changedView || changedAccount)) void refresh();
   }
 
   function open() {

@@ -9,7 +9,7 @@ const categories = new Set(['Personal', 'Health', 'Social', 'Academic', 'Monetar
 const durations = new Set(['week', 'month', 'quarter', 'half', 'year', 'custom']);
 const repeats = new Set(['flex', 'daily', 'alternate', 'weekly', 'custom']);
 
-export async function createFriends(db) {
+export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS friend_profiles (
       account INTEGER PRIMARY KEY REFERENCES accounts(id),
@@ -461,6 +461,7 @@ export async function createFriends(db) {
       const current = await relationship.get(...accounts);
       const accepted = invite || current?.accepted || (current && current.requester !== account);
       await saveRelationship.run(...accounts, account, Number(Boolean(accepted)));
+      if (!current && !accepted) await enqueueFriendRequestEmail?.(account, other.account);
       return ok({ accepted: Boolean(accepted), alreadyFriends: Boolean(current?.accepted) });
     }
     if (action === 'remove') {

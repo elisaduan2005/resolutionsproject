@@ -59,15 +59,29 @@ External Google OAuth apps in **Testing** issue Calendar refresh tokens that exp
 
 ## Friends
 
-Sign in and open **Add friend** to choose a unique username. Send a request by username or create an invite link and use **Copy invite** to paste the message into a text. A username request becomes a friendship when the other person accepts it. An invite link opens on Weekly check-in and prompts recipients to create an account and choose a username if needed. The link expires after seven days. Open the **Friends** tab to see your friends and pending requests.
+Sign in and open **Add friend** to choose a unique username. Send a request by username or create an invite link and use **Copy invite** to paste the message into a text. A username request becomes a friendship when the other person accepts it. An invite link opens on Weekly check-in and prompts recipients to create an account and choose a username if needed. The link expires after seven days. Open **Chat** to see your friends and pending requests.
 
-In **Friends**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a pending resolution and save to withdraw its invitation. Once a friend accepts, use **Leave shared resolution** to leave. If the creator leaves, anyone who accepted keeps a personal copy in their planner. If an invited friend leaves, the creator and other participants keep their access. Friends can compare weekly totals for accepted shared resolutions. Individual check-in dates stay private.
+In **Friend resolutions**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a pending resolution and save to withdraw its invitation. Once a friend accepts, use **Leave shared resolution** to leave. If the creator leaves, anyone who accepted keeps a personal copy in their planner. If an invited friend leaves, the creator and other participants keep their access. Sunflower progress cards show each person’s weekly completion for accepted shared resolutions. Individual check-in dates stay private.
 
-Use **New friend resolution** to create a resolution from the Friends tab. Choose the friends who should see it under **Share with**. Each friend gets an invitation on **Weekly check-in**. Once they accept, the resolution appears in both weekly planners for its scheduled dates, labeled with the other person’s username. The recipient sees the schedule, and the creator manages the resolution and check-ins. Existing shares also require acceptance after the update.
+Use **New friend resolution** to create a resolution from the **Friend resolutions** tab. Choose the friends who should see it under **Share with**. Each friend gets an invitation on **Weekly check-in**. Once they accept, the resolution appears in both weekly planners for its scheduled dates, labeled with the other person’s username. The recipient sees the schedule, and the creator manages the resolution and check-ins. Existing shares also require acceptance after the update.
 
 Share invites from the same hosted Resolve site your friends use. Links from `localhost` work on your own device.
 
-Choose an accepted friend to open **Messages**. Conversations are visible to the two participants and refresh while the Friends tab is open. **Share invite** and **Copy invite** both include the full invitation text and link.
+In **Chat**, choose an accepted friend to open your conversation. Conversations are visible to the two participants and refresh while Chat is open. **Share invite** and **Copy invite** both include the full invitation text and link.
+
+### Friend notification emails
+
+Resolve queues friend request emails as soon as a request is sent. Message reminders are eligible after a message stays unread for at least 24 hours. Both emails link to **Chat**, and message reminders open the relevant conversation. **Unsubscribe** turns off both types of email for that address.
+
+To enable delivery, set these variables in the hosted service’s environment. Create a sending API key and use a sender on a verified domain. [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction)
+
+```dotenv
+RESEND_API_KEY=your_sending_api_key
+RESOLVE_EMAIL_FROM="Resolve <notifications@your-domain.example>"
+RESOLVE_PUBLIC_URL=https://resolutionsproject.onrender.com
+```
+
+Resolve checks for reminders once a minute while the server is running. If the host spins down, queued notifications and overdue reminders are checked when it starts again.
 
 ## Render deployment
 

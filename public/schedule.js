@@ -92,7 +92,7 @@ export function trackerStats(tracker, start, end) {
   return { active, planned, done, logged };
 }
 
-export function progressText({ planned, done, logged }) {
+export function progressText({ planned, done, logged }, { showTarget = true } = {}) {
   const count = logged + (logged === 1 ? ' check-in logged' : ' check-ins logged');
-  return planned ? `${done} of ${planned} toward target · ${count}` : count;
+  return showTarget && planned ? `${done} of ${planned} toward target · ${count}` : count;
 }

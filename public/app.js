@@ -62,6 +62,16 @@ let offset = 0;
 let view = 'week';
 const calendarReturn = new URLSearchParams(location.search);
 let plannerTab = calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError') ? 'calendar' : 'check-in';
+let chatLink = location.hash.match(/^#chat(?:=([1-9]\d*))?$/);
+if (chatLink || location.hash === '#friends') plannerTab = 'chat';
+try {
+  const savedLink = sessionStorage.getItem('resolve-open-friend-tab');
+  if (savedLink) {
+    sessionStorage.removeItem('resolve-open-friend-tab');
+    chatLink ||= savedLink.match(/^#chat(?:=([1-9]\d*))?$/);
+    plannerTab = savedLink === '#friend-resolutions' && !chatLink ? 'friend-resolutions' : 'chat';
+  }
+} catch {}
 let selectedMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
 let googleEnabled = false;
 let category = 'All resolutions';
@@ -159,7 +169,7 @@ function renderOverview(start) {
     bar.max = planned || 1;
     bar.value = done;
     bar.setAttribute('aria-label', label + ' progress');
-    button.append(element('strong', '', label), bar, element('small', '', progressText(progress)));
+    button.append(element('strong', '', label), bar, element('small', '', progressText(progress, { showTarget: false })));
     const period = cursor;
     button.onclick = () => {
       if (months) { selectedMonth = period; view = 'month'; }
@@ -183,8 +193,9 @@ function render() {
     : view === 'month' ? monthFormat.format(start) : start.getFullYear();
   get('check-in').hidden = plannerTab !== 'check-in';
   get('view-switch').hidden = plannerTab !== 'check-in';
-  get('planner-controls').hidden = get('planner-toolbar').hidden = plannerTab === 'friends';
-  get('planner-dashboard').classList.toggle('friends-view', plannerTab === 'friends');
+  const friendsView = plannerTab === 'chat' || plannerTab === 'friend-resolutions';
+  get('planner-controls').hidden = get('planner-toolbar').hidden = friendsView;
+  get('planner-dashboard').classList.toggle('friends-view', friendsView);
   get('planner-heading').hidden = weekly;
   plannerTabs.forEach(tab => {
     const selected = tab.getAttribute('aria-controls') === plannerTab;
@@ -192,7 +203,7 @@ function render() {
     tab.tabIndex = selected ? 0 : -1;
   });
   showCalendarWeek(plannerTab === 'calendar' ? monday : null);
-  friendsUI.show(plannerTab === 'friends', email);
+  friendsUI.show(friendsView ? plannerTab : '', email);
   get('planner-heading').textContent = weekly ? 'Weekly check-in' : viewNames[view] + ' overview';
   get('progress-heading').textContent = viewNames[view] + ' progress';
   get('account').textContent = email ? 'My account' : 'Sign in';
@@ -217,7 +228,7 @@ function render() {
   flower.style.setProperty('--tilt', (planned ? -35 * (1 - growth) : 0) + 'deg');
   flower.style.setProperty('--bloom', planned ? 0.38 + 0.62 * growth : 0.38);
   flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
-  get('progress-copy').textContent = progressText(progress);
+  get('progress-copy').textContent = progressText(progress, { showTarget: view !== 'month' });
   if (plannerTab !== 'check-in') return;
   renderResolutionInvitations();
   if (!weekly) { renderOverview(start); return; }
@@ -651,6 +662,7 @@ function setupAccount(mode) {
   accountForm.elements.password.disabled = signedIn;
   accountForm.elements.password.autocomplete = creating ? 'new-password' : 'current-password';
   get('switch-mode').hidden = signedIn;
+  get('delete-account').hidden = !signedIn;
   get('switch-mode').textContent = creating ? 'Sign in instead' : 'Create account';
   get('account-submit').textContent = signedIn ? 'Sign out' : heading;
 }
@@ -662,6 +674,11 @@ function openAccount(mode = 'login') {
 }
 get('account').onclick = () => openAccount();
 get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'register' : 'login');
+get('google-signup').querySelector('a').onclick = () => {
+  if (!googleEnabled || (plannerTab !== 'chat' && plannerTab !== 'friend-resolutions')) return;
+  const link = plannerTab === 'chat' ? chatLink?.[0] || '#chat' : '#friend-resolutions';
+  try { sessionStorage.setItem('resolve-open-friend-tab', link); } catch {}
+};
 function applySession(session) {
   email = session.email || '';
   tracker = session.tracker || guestTracker();
@@ -676,6 +693,27 @@ function applySession(session) {
   render();
   void refreshWeeklyShares();
 }
+get('delete-account').onclick = async () => {
+  if (authPending || !email) return;
+  if (!confirm(`Delete the Resolve account for ${email}?`)) return;
+  if (!confirm('Permanently delete your account, resolutions, and messages? This cannot be undone.')) return;
+
+  const button = get('delete-account');
+  const submit = get('account-submit');
+  const headers = accountHeader();
+  authPending = button.disabled = submit.disabled = true;
+  get('account-error').textContent = '';
+  try {
+    await saveQueue;
+    applySession(await api('account/delete', { confirm: true }, headers));
+    accountForm.reset();
+    get('account-dialog').close();
+  } catch (error) {
+    get('account-error').textContent = error.message;
+  } finally {
+    authPending = button.disabled = submit.disabled = false;
+  }
+};
 accountForm.onsubmit = async event => {
   event.preventDefault();
   if (authPending) return;
@@ -702,14 +740,15 @@ accountForm.onsubmit = async event => {
 const calendarPanel = get('calendar');
 const friendsUI = createFriendsUI({
   api, get, accountHeader, leaveSharedResolution,
+  chatFriend: Number(chatLink?.[1]),
   openFriendResolution(friends, selected) { openGoal(undefined, friends, selected); },
   openSignIn() {
-    get('friends-tab').click();
+    if (plannerTab !== 'chat' && plannerTab !== 'friend-resolutions') get('chat-tab').click();
     get('account').click();
   },
 });
 if (friendsUI.hasInvite()) plannerTab = 'check-in';
-const plannerTabs = [get('check-in-tab'), get('calendar-tab'), get('friends-tab')];
+const plannerTabs = [get('check-in-tab'), get('calendar-tab'), get('chat-tab'), get('friend-resolutions-tab')];
 plannerTabs.forEach((tab, index) => {
   tab.onclick = () => {
     plannerTab = tab.getAttribute('aria-controls');
@@ -991,8 +1030,11 @@ document.addEventListener('visibilitychange', refreshSync);
 
 const themeOptions = [...get('themes').querySelectorAll('input')];
 const themeKey = 'resolve-theme';
-let guestTheme;
-try { guestTheme = localStorage.getItem(themeKey); } catch {}
+let guestTheme = document.documentElement.dataset.theme;
+try {
+  const savedTheme = localStorage.getItem(themeKey);
+  if (themeOptions.some(option => option.value === savedTheme)) guestTheme = savedTheme;
+} catch {}
 function applyTheme(theme) {
   const option = themeOptions.find(option => option.value === theme) || themeOptions[0];
   option.checked = true;
@@ -1025,6 +1067,7 @@ themePicker.onchange = event => {
   });
 };
 
+applyTheme(guestTheme);
 render();
 themePicker.disabled = true;
 get('account').disabled = true;

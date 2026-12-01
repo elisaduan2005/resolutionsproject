@@ -7,6 +7,7 @@ import { openDatabase } from './database.mjs';
 import { promisify } from 'node:util';
 import { calendarSyncScopes, createCalendarSync } from './calendar-sync.mjs';
 import { createFriends } from './friends.mjs';
+import { createNotificationEmail } from './notification-email.mjs';
 import { browserHeaders, clientAddress, createRateLimiter, hexCookie, oauthRedirect, sameOriginRequest } from './security.mjs';
 
 const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI } = process.env;
@@ -51,7 +52,14 @@ if (!(await db.prepare('PRAGMA table_info(google_flows)').all()).some(column => 
   await db.exec('ALTER TABLE google_flows ADD COLUMN session TEXT');
 }
 
-const friends = await createFriends(db);
+const friends = await createFriends(db, {
+  enqueueFriendRequestEmail: (sender, recipient) => notificationEmail.enqueueRequest(sender, recipient),
+});
+const notificationEmail = await createNotificationEmail(db, {
+  apiKey: process.env.RESEND_API_KEY,
+  from: process.env.RESOLVE_EMAIL_FROM,
+  appUrl: process.env.RESOLVE_PUBLIC_URL,
+});
 const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'read-messages']);
 const assets = new Map([['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
@@ -101,11 +109,14 @@ const matchesAccount = (req, account) => account && encodeURIComponent(account.e
 
 async function startSession(user, previousSession) {
   const token = randomBytes(32).toString('hex');
-  await db.transaction(async () => {
+  return db.transaction(async () => {
+    const current = await db.prepare('SELECT 1 FROM accounts WHERE id = ? AND email = ? AND password IS ?')
+      .get(user.id, user.email, user.password);
+    if (!current) return;
     await db.prepare('DELETE FROM sessions WHERE expires <= ? OR token = ?').run(Date.now(), previousSession || '');
     await db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime * 1000);
+    return sessionCookie(token, lifetime);
   });
-  return sessionCookie(token, lifetime);
 }
 
 async function clearOAuthFlows(req) {
@@ -118,9 +129,52 @@ async function clearOAuthFlows(req) {
   return oauthPurposes.map(purpose => googleCookie(purpose, '', 0));
 }
 
+async function deleteAccount(req, account, token) {
+  return db.transaction(async () => {
+    if (await activeAccount(hash(token)) !== account.id) return;
+    const { id } = account;
+    for (const [sql, ...args] of [
+      ['DELETE FROM google_flows WHERE session IN (SELECT token FROM sessions WHERE account = ?)', id],
+      ['DELETE FROM calendar_flows WHERE session IN (SELECT token FROM sessions WHERE account = ?)', id],
+      ['DELETE FROM sessions WHERE account = ?', id],
+      ['DELETE FROM google_accounts WHERE account = ?', id],
+      ['DELETE FROM calendar_connections WHERE account = ?', id],
+      ['DELETE FROM calendar_exports WHERE account = ?', id],
+      ['DELETE FROM friend_request_emails WHERE sender = ? OR recipient = ?', id, id],
+      ['DELETE FROM unread_email_reminders WHERE sender = ? OR recipient = ?', id, id],
+      ['DELETE FROM friend_message_reads WHERE sender = ? OR recipient = ?', id, id],
+      ['DELETE FROM friend_messages WHERE sender = ? OR recipient = ?', id, id],
+      ['DELETE FROM resolution_shares WHERE owner = ? OR recipient = ?', id, id],
+      ['DELETE FROM friendships WHERE first_account = ? OR second_account = ? OR requester = ?', id, id, id],
+      ['DELETE FROM friend_profiles WHERE account = ?', id],
+      ['DELETE FROM personal_resolution_changes WHERE account = ?', id],
+      ['DELETE FROM accounts WHERE id = ?', id],
+    ]) {
+      await db.prepare(sql).run(...args);
+    }
+    await notificationEmail.forgetSubscriber(account.email);
+    return [sessionCookie('', 0), ...(await clearOAuthFlows(req))];
+  });
+}
+
 function redirect(res, location, cookies = []) {
   res.writeHead(303, { ...securityHeaders, Location: location, 'Set-Cookie': cookies, 'Cache-Control': 'no-store' });
   res.end();
+}
+
+async function emailUnsubscribe(req, res) {
+  const token = new URL(req.url, 'http://localhost').searchParams.get('token');
+  const valid = /^[a-f0-9]{64}$/.test(token || '');
+  const done = req.method === 'POST';
+  const ok = valid && (!done || await notificationEmail.unsubscribe(token));
+  const heading = !ok ? 'Invalid unsubscribe link' : done ? 'You’re unsubscribed' : 'Unsubscribe from Resolve emails';
+  const content = !ok ? '<p>This unsubscribe link is unavailable.</p>'
+    : done ? '<p>Resolve will stop sending friend request and unread message emails to this address.</p>'
+    : `<p>Turn off friend request and unread message emails.</p><form method="post" action="/email/unsubscribe?token=${token}"><button class="button primary">Unsubscribe</button></form>`;
+  res.writeHead(ok ? 200 : 404, {
+    ...securityHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+  });
+  res.end(`<!doctype html><html lang="en" data-theme="pink"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${heading}</title><link rel="stylesheet" href="/style.css"><main class="layout"><h1>${heading}</h1>${content}</main></html>`);
 }
 
 async function googleAuth(req, res, url, previousToken) {
@@ -207,12 +261,14 @@ async function googleAuth(req, res, url, previousToken) {
         return redirect(res, '/?googleError=existing', [cleared]);
       }
       user = await db.transaction(async () => {
-        const account = await db.prepare('INSERT INTO accounts (email) VALUES (?) RETURNING id').get(email);
+        const account = await db.prepare('INSERT INTO accounts (email) VALUES (?) RETURNING *').get(email);
         await db.prepare('INSERT INTO google_accounts VALUES (?, ?)').run(profile.sub, account.id);
         return account;
       });
     }
-    return redirect(res, '/', [...(await clearOAuthFlows(req)), await startSession(user, flow.session)]);
+    const cookie = await startSession(user, flow.session);
+    if (!cookie) return failure();
+    return redirect(res, '/', [...(await clearOAuthFlows(req)), cookie]);
   } catch {
     return failure();
   } finally {
@@ -314,6 +370,9 @@ createServer(async (req, res) => {
     return res.end(readFileSync(new URL('./public/' + asset[0], import.meta.url)));
   }
   try {
+    if (path === '/email/unsubscribe' && (req.method === 'GET' || req.method === 'POST')) {
+      return await emailUnsubscribe(req, res);
+    }
     const token = hexCookie(req, sessionCookieName);
     if (req.method === 'GET' && ['/auth/google', '/auth/google/callback', '/auth/google/calendar', '/auth/google/calendar/sync'].includes(path)) {
       return await googleAuth(req, res, new URL(req.url, 'http://localhost'), token);
@@ -368,7 +427,7 @@ createServer(async (req, res) => {
       return await calendarEvents(res, account, hash(token), new Date(start).toISOString(), new Date(end).toISOString());
     }
     if (req.method !== 'POST' || (!friendActions.has(friendAction) &&
-        !['/api/register', '/api/login', '/api/logout', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
+        !['/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
       return json(res, 404, { error: 'Page not found.' });
     }
     if (!sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Resolve to make this change.' });
@@ -392,6 +451,7 @@ createServer(async (req, res) => {
         return friends.update(account.id, friendAction, data);
       });
       if (['new-resolution', 'leave-resolution', 'delete-resolution', 'remove'].includes(friendAction) && status === 200) calendarSync.kick();
+      if (friendAction === 'request' && status === 200) void notificationEmail.kick();
       return json(res, status, body);
     }
     if (path === '/api/calendar/sync') {
@@ -416,6 +476,14 @@ createServer(async (req, res) => {
     if (path === '/api/logout') {
       if (token) await db.prepare('DELETE FROM sessions WHERE token = ?').run(hash(token));
       return json(res, 200, {}, { 'Set-Cookie': [sessionCookie('', 0), ...(await clearOAuthFlows(req))] });
+    }
+    if (path === '/api/account/delete') {
+      const signInError = { error: 'Sign in again to delete this account.' };
+      if (!matchesAccount(req, account)) return json(res, 401, signInError);
+      if (data.confirm !== true) return json(res, 400, { error: 'Confirm account deletion first.' });
+      const cookies = await deleteAccount(req, account, token);
+      if (!cookies) return json(res, 401, signInError);
+      return json(res, 200, {}, { 'Set-Cookie': cookies });
     }
     if (path === '/api/theme') {
       if (!account || account.email !== data.email || await activeAccount(hash(token)) !== account.id) {
@@ -454,10 +522,9 @@ createServer(async (req, res) => {
     try { digest = await derivePassword(password, salt, 64); }
     finally { passwordJobs--; }
     if (register) {
-      const created = await db.prepare('INSERT INTO accounts (email, salt, password) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING')
-        .run(email, salt, digest.toString('hex'));
-      if (!created.changes) return json(res, 409, { error: 'An account with this email already exists.' });
-      user = await accountByEmail.get(email);
+      user = await db.prepare('INSERT INTO accounts (email, salt, password) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING *')
+        .get(email, salt, digest.toString('hex'));
+      if (!user) return json(res, 409, { error: 'An account with this email already exists.' });
     } else {
       const expected = Buffer.from(user?.password || '', 'hex');
       if (expected.length !== digest.length || !timingSafeEqual(digest, expected)) {
@@ -465,7 +532,9 @@ createServer(async (req, res) => {
       }
       identities.clear(hash(email));
     }
-    return json(res, 200, accountSession(user), { 'Set-Cookie': [await startSession(user, token && hash(token)), ...(await clearOAuthFlows(req))] });
+    const cookie = await startSession(user, token && hash(token));
+    if (!cookie) return json(res, 401, { error: 'This account is no longer available.' });
+    return json(res, 200, accountSession(user), { 'Set-Cookie': [cookie, ...(await clearOAuthFlows(req))] });
   } catch (error) {
     console.error(error);
     return json(res, 500, { error: 'Something went wrong. Please try again.' });

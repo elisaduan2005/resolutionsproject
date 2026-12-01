@@ -30,11 +30,11 @@ button:disabled{cursor:wait;opacity:.65}
 .brand{display:inline-flex;align-items:center;gap:9px;text-decoration:none;color:inherit;font:800 24px "Playfair Display",system-ui,sans-serif;letter-spacing:-1px}
 .brand-dot{color:var(--accent);margin-left:-9px}
 .brand-mark{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--tint-strong);color:var(--accent);font-size:21px}
-.layout{padding-top:32px;padding-bottom:40px}
-.intro{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:22px}
+.layout{padding-top:26px;padding-bottom:40px}
+.intro{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:18px}
 h1,h2,p{margin:0}
 h1,h2{font-family:"Playfair Display",system-ui,sans-serif}
-h1{font-size:clamp(30px,4vw,48px);font-weight:800;letter-spacing:-.045em;line-height:1.12}
+h1{font-size:clamp(26px,3.5vw,42px);font-weight:800;letter-spacing:-.045em;line-height:1.12}
 h2{font-size:18px;letter-spacing:-.025em}
 p{color:var(--muted)}
 .button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid transparent;border-radius:9px;padding:9px 14px;min-height:39px;font-weight:700;white-space:nowrap}
@@ -57,13 +57,16 @@ p{color:var(--muted)}
 .friends-sidebar #friends-list button{width:100%;padding:8px;text-align:left;border:0;border-radius:7px;background:none;font-weight:700;overflow-wrap:anywhere}
 .friends-sidebar #friends-list button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
 .friends-sidebar #friends-list button:hover{background:var(--wash)}
+.friends-sidebar > .button{margin-top:12px}
 .friend-resolutions-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .friend-resolutions p,#friend-share-description{margin-top:5px;font-size:13px}
 .friend-share-choices{display:grid;gap:6px;margin:14px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-height:42vh;overflow:auto}
 .friend-share-choices label{margin:0;display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
 .friend-share-choices input{margin:0;width:auto;flex:none;accent-color:var(--accent)}
 .friend-resolution-detail{color:var(--muted);font-size:12px}
-.friend-messages{border-top:1px solid var(--line);padding-top:14px}
+.friends #friend-messages{margin-top:8px}
+#friend-chat-content{min-width:0}
+#friend-chat-empty{margin-top:5px;font-size:13px}
 .friend-message-scroll{margin-top:8px;max-height:320px;overflow:auto}
 .friend-message-scroll ol{display:grid;gap:8px;list-style:none;padding:0;margin:8px 0}
 .friend-message-scroll li{justify-self:start;width:fit-content;max-width:85%;padding:7px 10px;border-radius:10px;background:var(--wash);overflow-wrap:anywhere}
@@ -182,7 +185,7 @@ form input,form select{min-width:0;width:100%;border:1px solid var(--line);borde
 .text-button{background:none;color:var(--accent)}
 #account-error{font-size:13px;color:#a02347;margin-top:10px}
 #account-email{margin-top:12px;overflow-wrap:anywhere}
-@media(max-width:540px){.layout{padding-top:22px}.intro{align-items:start;flex-direction:column;margin-bottom:16px}.planner-top{padding-block:14px}.planner-note{padding:12px}.top-inner{height:60px}}
+@media(max-width:540px){.layout{padding-top:18px}.intro{align-items:start;flex-direction:column;gap:12px;margin-bottom:14px}.planner-top{padding-block:14px}.planner-note{padding:12px}.top-inner{height:60px}}
 
 .category-icon{display:inline-grid;place-items:center;min-width:27px;height:27px;border-radius:8px;background:var(--tint,var(--soft));font-size:15px;flex:none}
 .tag .category-icon{min-width:auto;height:auto;font-size:12px;background:none;margin-right:4px}
@@ -258,9 +261,13 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .repeat-row .repeat-fields{grid-template-columns:100px auto}
 
 .friend-progress-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;margin-top:8px}
-.friend-progress-cards > div{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);overflow-wrap:anywhere}
+.friend-progress-cards > div{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);text-align:center;overflow-wrap:anywhere}
 .friend-progress-cards h4{margin:0 0 5px}
-.friend-progress-cards progress{width:100%;accent-color:var(--accent)}
+.friend-flower{position:relative;width:72px;height:72px;margin:4px auto}
+.friend-flower span,.friend-flower::after{position:absolute;inset:50% auto auto 50%}
+.friend-flower span{width:12px;height:22px;border-radius:60% 60% 45% 45%;background:#e2d9ca;transform:translate(-50%,-50%) rotate(var(--turn)) translateY(-23px)}
+.friend-flower span.filled{background:#f3b736}
+.friend-flower::after{content:"";width:23px;height:23px;border-radius:50%;background:#855535;border:3px dotted #dfae68;transform:translate(-50%,-50%)}
 .site-footer{padding:16px;text-align:center;color:var(--muted);font-size:13px}
 
 .mobile-day{display:none}
@@ -277,7 +284,7 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 @media(max-width:700px){
   .top-inner,.layout{padding-inline:12px}
   .button,.planner-tabs button,.view-switch button,.filter,.close,.friends-sidebar #friends-list button{min-height:44px}
-  .planner-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-inline:4px;gap:0}
+  .planner-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-inline:4px;gap:0}
   .planner-tabs button{font-size:13px;padding-inline:4px}
   .planner-top{padding-inline:12px;flex-wrap:wrap;gap:8px}
   .week-controls .arrow{width:44px}
