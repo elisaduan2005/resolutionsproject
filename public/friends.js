@@ -1,9 +1,9 @@
-import { parseDate } from './schedule.js';
+import { addDays, dateKey, parseDate, progressText, weekFor } from './schedule.js';
 import { createFriendMessages } from './friend-messages.js';
 
 const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
 
-export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution }) {
+export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, leaveSharedResolution }) {
   const storageKey = 'resolve-friend-invite';
   const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
   let invite = /^[a-f0-9]{48}$/.test(fragment || '') ? fragment : '';
@@ -24,6 +24,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   const inviteForm = get('join-invite-form');
   const shareDialog = get('friend-resolutions-dialog');
   const shareForm = get('friend-resolution-form');
+  const removeFriend = get('friend-remove');
   const manageSharing = get('friend-share-resolutions');
   const shareStatus = get('friend-resolutions-status');
   let email = '';
@@ -41,49 +42,97 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   const call = (action, body) => api('friends/' + action, body, accountHeader());
   const resolutionDates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-  function resolutionRows(goals, empty, pending = new Set()) {
-    return goals.length ? goals.map(goal => {
+  function resolutionRows(goals) {
+    return goals.length ? goals.map(({ goal, pending, owner }) => {
       const row = create('li', '');
       const dates = [goal.start, goal.end].filter(value => /^\d{4}-\d{2}-\d{2}$/.test(value || ''))
         .map(parseDate).filter(date => !Number.isNaN(date.getTime()));
       const schedule = dates.length === 2 && dates[0] <= dates[1]
         ? resolutionDates.formatRange(dates[0], dates[1]) : dates.map(date => resolutionDates.format(date)).join(' – ');
-      const detail = create('span', [goal.category, schedule, pending.has(goal.id) ? 'Awaiting acceptance' : '']
-        .filter(Boolean).join(' · '));
+      const detail = create('span', [goal.category, schedule, pending ? 'Awaiting acceptance' : ''].filter(Boolean).join(' · '));
       detail.className = 'friend-resolution-detail';
-      row.append(create('strong', goal.title), detail);
+      const summary = create('div', '');
+      summary.append(create('strong', goal.title), document.createElement('br'), detail);
+      const button = create('button', 'Leave shared resolution');
+      button.type = 'button';
+      button.className = 'button outline';
+      button.setAttribute('aria-label', 'Leave shared resolution ' + goal.title);
+      button.onclick = () => {
+        if (!window.confirm('Leave “' + goal.title + '”? Other participants can keep the resolution.')) return;
+        const friend = selectedFriend.id;
+        void perform(button, shareStatus, async current => {
+          await leaveSharedResolution(goal.id, owner);
+          if (current !== epoch || friend !== selectedFriend?.id) return;
+          await refreshSharing();
+        });
+      };
+      row.append(summary, button);
       return row;
-    }) : [create('li', empty)];
+    }) : [create('li', 'No shared resolutions yet.')];
+  }
+
+  function drawProgress() {
+    const section = get('friend-progress');
+    const cards = get('friend-progress-cards');
+    section.hidden = !shared?.progress;
+    if (section.hidden) {
+      cards.replaceChildren();
+      return;
+    }
+    const monday = parseDate(shared.week);
+    get('friend-progress-week').textContent = resolutionDates.formatRange(monday, addDays(monday, 6)) + ' · Accepted shared resolutions';
+    cards.replaceChildren(...[
+      ['You', shared.progress.own],
+      ['@' + selectedFriend.username, shared.progress.friend],
+    ].map(([name, progress]) => {
+      const { planned, done } = progress;
+      const card = create('div', '');
+      card.append(create('h4', name));
+      if (planned) {
+        const bar = create('progress', '');
+        bar.max = planned;
+        bar.value = done;
+        bar.setAttribute('aria-label', name + ' weekly check-ins');
+        card.append(bar);
+      }
+      card.append(create('p', progressText(progress)));
+      return card;
+    }));
   }
 
   function drawSharing() {
     get('friend-resolutions-heading').textContent = selectedFriend ? '@' + selectedFriend.username : 'Friend resolutions';
     get('friend-new-resolution').hidden = !selectedFriend;
+    removeFriend.hidden = !selectedFriend;
+    drawProgress();
     manageSharing.hidden = !shared?.own.length;
-    get('friend-resolutions-lists').hidden = !shared;
+    get('friend-shared-resolutions').hidden = !shared;
     shareStatus.textContent = shared ? '' : selectedFriend ? 'Loading shared resolutions…' : 'Choose a friend to see shared resolutions.';
+    const list = get('friend-shared-list');
     if (!shared) {
-      get('friend-received').replaceChildren();
-      get('friend-given').replaceChildren();
+      list.replaceChildren();
       return;
     }
-    const name = '@' + selectedFriend.username;
-    get('friend-received-heading').textContent = 'Shared by ' + name;
-    get('friend-given-heading').textContent = 'You shared with ' + name;
-    get('friend-received').replaceChildren(...resolutionRows(shared.received, 'No resolutions shared with you yet.'));
+    get('friend-shared-heading').textContent = 'Shared between you and @' + selectedFriend.username;
     const selections = new Set(shared.shared);
-    get('friend-given').replaceChildren(...resolutionRows(
-      shared.own.filter(goal => selections.has(goal.id)), 'You haven’t shared any resolutions with this friend.', new Set(shared.pending)
-    ));
+    const pending = new Set(shared.pending);
+    const goals = [
+      ...shared.own.filter(goal => selections.has(goal.id)).map(goal => ({ goal, pending: pending.has(goal.id) })),
+      ...shared.received.map(goal => ({ goal, owner: selectedFriend.id })),
+    ];
+    list.replaceChildren(...resolutionRows(goals));
   }
 
   async function refreshSharing() {
     if (!active || !selectedFriend) return;
     const id = ++shareRefreshId;
     try {
-      const response = await api('friends/resolutions?' + new URLSearchParams({ friend: selectedFriend.id }), undefined, accountHeader());
+      const week = dateKey(weekFor(new Date()));
+      const params = new URLSearchParams({ friend: selectedFriend.id, week });
+      const response = await api('friends/resolutions?' + params, undefined, accountHeader());
       if (id !== shareRefreshId) return;
-      shared = response;
+      if (JSON.stringify({ ...response, week }) === JSON.stringify(shared)) return;
+      shared = { ...response, week };
       drawSharing();
     } catch (error) {
       if (id !== shareRefreshId) return;
@@ -204,6 +253,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     const changedAccount = account !== email;
     if (changedAccount) {
       email = account;
+      messages.setAccount(account);
       epoch++;
       refreshId++;
       state = undefined;
@@ -238,10 +288,25 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   get('friend-new-resolution').onclick = () => {
     if (selectedFriend) openFriendResolution(state.friends, selectedFriend.id);
   };
+  removeFriend.onclick = () => {
+    const friend = selectedFriend;
+    if (!friend || !window.confirm('Remove @' + friend.username + '? You’ll both keep personal copies of resolutions you accepted.')) return;
+    void perform(removeFriend, panelStatus, async current => {
+      await call('remove', { id: friend.id });
+      if (current !== epoch) return;
+      if (state) {
+        state.friends = state.friends.filter(item => item.id !== friend.id);
+        draw();
+      }
+      await refresh();
+      if (current === epoch) panelStatus.textContent = '@' + friend.username + ' was removed.';
+    });
+  };
   manageSharing.onclick = () => {
     if (!shared || !selectedFriend) return;
     const choices = get('friend-share-choices');
     const current = new Set(shared.shared);
+    const pending = new Set(shared.pending);
     const labels = shared.own.map(goal => {
       const label = create('label', '');
       const check = document.createElement('input');
@@ -249,6 +314,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       check.name = 'goal';
       check.value = goal.id;
       check.checked = current.has(goal.id);
+      check.disabled = check.checked && !pending.has(goal.id);
       label.append(check, create('span', goal.title));
       return label;
     });
@@ -261,7 +327,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     event.preventDefault();
     const friend = selectedFriend?.id;
     if (!friend) return;
-    const goals = new FormData(shareForm).getAll('goal');
+    const goals = [...get('friend-share-choices').querySelectorAll('input:checked')].map(input => input.value);
     const button = shareForm.querySelector('[type="submit"]');
     void perform(button, get('friend-share-error'), async current => {
       const result = await call('share', { friend, goals });
@@ -270,7 +336,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       shared = result;
       drawSharing();
       shareDialog.close();
-      shareStatus.textContent = 'Sharing updated.';
+      void refreshSharing();
     });
   };
   profileForm.elements.username.oninput = () => { usernameEdited = true; };
@@ -374,6 +440,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   };
   document.addEventListener('visibilitychange', () => { if (active && !document.hidden) void refresh(); });
   setInterval(() => { if (active && !document.hidden) void refresh(); }, 30_000);
+  setInterval(() => { if (active && !document.hidden) void refreshSharing(); }, 5_000);
   function showNewResolution(friendId) {
     const friend = state?.friends.find(item => item.id === friendId);
     if (friend) selectFriend(friend);

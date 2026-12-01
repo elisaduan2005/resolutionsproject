@@ -8,9 +8,10 @@ A local resolution tracker with email-and-password accounts, a weekly check-in g
 
 ## Run locally
 
-Use Node.js 22.13 or later. No dependency installation is required.
+Use Node.js 22.13 or later. Install dependencies before starting Resolve.
 
 ```sh
+npm ci
 npm start
 ```
 
@@ -40,7 +41,7 @@ If you see `redirect_uri_mismatch`, check that the authorized redirect URI match
 
 Google accounts and existing email/password accounts are kept separate. An email already registered with a password continues to use password sign-in.
 
-Use the **Week**, **Month**, and **Year** buttons to switch views. Click a month or week card to drill down. Charts count scheduled check-ins in the selected period. A flexible weekly check-in belongs to the first eligible date of the week until you check it off, then it belongs to the date you checked.
+Use the **Week**, **Month**, and **Year** buttons to switch views. Click a month or week card to drill down. Tick an empty box to log a check-in. Untick the checked box to undo one. You can log multiple check-ins on any day within a resolution’s dates. Progress shows your total check-ins and how many count toward your scheduled targets.
 
 Open **Theme** in the header to choose a pastel palette. Each account starts in white and restores its saved palette when you sign in, including on another device. Your guest palette is saved separately in the current browser.
 
@@ -60,7 +61,7 @@ External Google OAuth apps in **Testing** issue Calendar refresh tokens that exp
 
 Sign in and open **Add friend** to choose a unique username. Send a request by username or create an invite link and use **Copy invite** to paste the message into a text. A username request becomes a friendship when the other person accepts it. An invite link opens on Weekly check-in and prompts recipients to create an account and choose a username if needed. The link expires after seven days. Open the **Friends** tab to see your friends and pending requests.
 
-In **Friends**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a resolution and save to stop sharing it with that friend. Your check-in history stays private.
+In **Friends**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a pending resolution and save to withdraw its invitation. Once a friend accepts, use **Leave shared resolution** to leave. If the creator leaves, anyone who accepted keeps a personal copy in their planner. If an invited friend leaves, the creator and other participants keep their access. Friends can compare weekly totals for accepted shared resolutions. Individual check-in dates stay private.
 
 Use **New friend resolution** to create a resolution from the Friends tab. Choose the friends who should see it under **Share with**. Each friend gets an invitation on **Weekly check-in**. Once they accept, the resolution appears in both weekly planners for its scheduled dates, labeled with the other person’s username. The recipient sees the schedule, and the creator manages the resolution and check-ins. Existing shares also require acceptance after the update.
 
@@ -81,3 +82,22 @@ If you create a new Render service for a shorter URL, use the exact hostname Ren
 Render’s free filesystem is temporary. Account data in SQLite can be lost when the service spins down, restarts, or redeploys. Guest check-ins stay in the same browser.
 
 [Render deployment guide](https://render.com/docs/your-first-deploy) · [Free tier limits](https://render.com/docs/free)
+
+
+### Keep data on Render Free with Turso
+
+Resolve uses a local SQLite file by default. Set both Turso credentials to use the hosted database instead. Render Free can still take time to wake up, while the Turso database persists across deploys.
+
+1. Before deploying, select the SQLite backup that contains the accounts and history you want to keep. A local backup only contains data from that local database. If the live Render service contains newer data, preserve a copy before replacing the service's database.
+2. Install the [Turso CLI](https://docs.turso.tech/cli/installation), sign in, and import the SQLite backup into a new database. Replace the file path below if you have a newer source.
+   ```sh
+   turso auth login
+   turso db create resolve --from-file ./data/resolve-turso-import.sqlite --wait
+   turso db shell resolve "SELECT count(*) AS accounts FROM accounts;"
+   turso db show resolve --url
+   turso db tokens create resolve
+   ```
+3. In the existing Render service's **Environment** tab, set `TURSO_DATABASE_URL` to the database URL, `TURSO_AUTH_TOKEN` to the token, and `TURSO_REQUIRED=1` to prevent a deployment from falling back to temporary storage if the credentials are missing. Keep the token and SQLite backup private. Keep the existing Google OAuth settings for the hosted app.
+4. After the environment variables and updated app are deployed, sign in, confirm the expected data is present, then verify a new check-in survives another deploy.
+
+[Turso SQLite import docs](https://docs.turso.tech/cli/db/create#examples)

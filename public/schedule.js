@@ -37,3 +37,62 @@ export function repeatStep(goal) {
   if (goal.repeat === 'custom') return Number(goal.interval) * (goal.unit === 'weeks' ? 7 : 1);
   return 1;
 }
+
+export function checkInCount(checks, day, monday) {
+  const saved = checks?.['day:' + day];
+  if (Number.isSafeInteger(saved) && saved >= 0) return Number(saved > 0);
+  return Number(saved === day || checks?.[monday] === day);
+}
+
+export function setCheckInCount(checks, day, monday, count) {
+  if (checks[monday] === day) delete checks[monday];
+  if (count) checks['day:' + day] = count;
+  else delete checks['day:' + day];
+}
+
+export function trackerStats(tracker, start, end) {
+  const first = dateKey(start);
+  const last = dateKey(end);
+  const active = tracker.goals.filter(goal => goal?.start <= last && endDate(goal) >= first);
+  let planned = 0;
+  let done = 0;
+  let logged = 0;
+  for (const goal of active) {
+    const goalEnd = endDate(goal);
+    const checks = tracker.checks?.[goal.id];
+    const flexible = !goal.repeat || goal.repeat === 'flex';
+    const firstWeek = weekFor(parseDate(goal.start > first ? goal.start : first));
+    const lastDay = goalEnd < last ? goalEnd : last;
+    for (let week = firstWeek; dateKey(week) <= lastDay; week = addDays(week, 7)) {
+      const monday = dateKey(week);
+      let weekPlanned = 0;
+      let weekLogged = 0;
+      let firstEligible;
+      let firstChecked;
+      for (let offset = 0; offset < 7; offset++) {
+        const date = addDays(week, offset);
+        const day = dateKey(date);
+        if (day < goal.start || day > goalEnd) continue;
+        const count = checkInCount(checks, day, monday);
+        firstEligible ??= day;
+        if (count) firstChecked ??= day;
+        if (day < first || day > last) continue;
+        weekLogged += count;
+        if (!flexible && occurrenceKey(goal, date, goalEnd)) weekPlanned++;
+      }
+      if (flexible) {
+        const targetDay = firstChecked ?? firstEligible;
+        weekPlanned = Number(targetDay >= first && targetDay <= last);
+      }
+      planned += weekPlanned;
+      logged += weekLogged;
+      done += Math.min(weekLogged, weekPlanned);
+    }
+  }
+  return { active, planned, done, logged };
+}
+
+export function progressText({ planned, done, logged }) {
+  const count = logged + (logged === 1 ? ' check-in logged' : ' check-ins logged');
+  return planned ? `${done} of ${planned} toward target · ${count}` : count;
+}

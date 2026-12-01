@@ -53,8 +53,8 @@ function scheduleEvents({ goals }) {
   return desired;
 }
 
-export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken, sealCalendarToken, enabled }) {
-  db.exec(`
+export async function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken, sealCalendarToken, enabled }) {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS calendar_exports (
       account INTEGER PRIMARY KEY REFERENCES accounts(id),
       subject TEXT NOT NULL,
@@ -75,8 +75,8 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
   const get = db.prepare('SELECT * FROM calendar_exports WHERE account = ?');
   let sweeping = false;
 
-  function status(account) {
-    const job = get.get(account);
+  async function status(account) {
+    const job = await get.get(account);
     return {
       enabled: Boolean(job?.enabled),
       authorized: Boolean(job?.credential),
@@ -85,8 +85,8 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
     };
   }
 
-  function configure(account, subject, token) {
-    db.prepare(`
+  async function configure(account, subject, token) {
+    await db.prepare(`
       INSERT INTO calendar_exports (account, subject, credential) VALUES (?, ?, ?)
       ON CONFLICT(account) DO UPDATE SET
       calendar_id = CASE WHEN subject = excluded.subject THEN calendar_id ELSE NULL END,
@@ -96,9 +96,9 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
     kick();
   }
 
-  function toggle(account, turnOn) {
-    if (turnOn && !get.get(account)?.credential) return false;
-    db.prepare(`
+  async function toggle(account, turnOn) {
+    if (turnOn && !(await get.get(account))?.credential) return false;
+    await db.prepare(`
       UPDATE calendar_exports SET enabled = ?, revision = revision + 1, retry_at = 0, error = NULL WHERE account = ?
     `).run(Number(turnOn), account);
     if (turnOn) kick();
@@ -106,12 +106,12 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
   }
 
   async function sync(job) {
-    const current = () => {
-      const latest = get.get(job.account);
+    const current = async () => {
+      const latest = await get.get(job.account);
       return latest?.enabled && latest.credential === job.credential;
     };
-    const expire = () => {
-      db.prepare(`
+    const expire = async () => {
+      await db.prepare(`
         UPDATE calendar_exports SET credential = NULL, enabled = 0, error = ?
         WHERE account = ? AND credential = ? AND enabled = 1
       `).run('Google access expired. Turn sync on to reconnect.', job.account, job.credential);
@@ -119,10 +119,10 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
     try {
       let refreshToken;
       try { refreshToken = openCalendarToken(job.credential); }
-      catch { expire(); return; }
+      catch { await expire(); return; }
       const reply = await exchangeGoogleToken({ grant_type: 'refresh_token', refresh_token: refreshToken });
       const grant = await reply.json();
-      if (grant.error === 'invalid_grant') { expire(); return; }
+      if (grant.error === 'invalid_grant') { await expire(); return; }
       if (!reply.ok || !grant.access_token || (grant.scope && !grant.scope.split(' ').includes(scope))) {
         throw new Error('Token exchange failed');
       }
@@ -132,7 +132,7 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
         body: body === undefined ? undefined : JSON.stringify(body),
       });
 
-      if (!current()) return;
+      if (!await current()) return;
       let calendar = job.calendar_id;
       if (!calendar) {
         const response = await google(calendarApi, 'POST', { summary: 'Resolve' });
@@ -140,7 +140,7 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
         const created = await response.json();
         if (!created.id) throw new Error('Calendar ID missing');
         calendar = created.id;
-        db.prepare('UPDATE calendar_exports SET calendar_id = ? WHERE account = ? AND subject = ? AND calendar_id IS NULL')
+        await db.prepare('UPDATE calendar_exports SET calendar_id = ? WHERE account = ? AND subject = ? AND calendar_id IS NULL')
           .run(calendar, job.account, job.subject);
       }
 
@@ -151,11 +151,11 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
       const remote = [];
       let page;
       do {
-        if (!current()) return;
+        if (!await current()) return;
         if (page) list.searchParams.set('pageToken', page);
         const response = await google(list);
         if (response.status === 404 || response.status === 410) {
-          db.prepare('UPDATE calendar_exports SET calendar_id = NULL WHERE account = ? AND calendar_id = ? AND credential = ?')
+          await db.prepare('UPDATE calendar_exports SET calendar_id = NULL WHERE account = ? AND calendar_id = ? AND credential = ?')
             .run(job.account, calendar, job.credential);
           throw new Error('Calendar removed');
         }
@@ -169,7 +169,7 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
       for (const event of remote) {
         const properties = event.extendedProperties?.private;
         if (properties?.resolveSync !== '1') continue;
-        if (!current()) return;
+        if (!await current()) return;
         const replacement = desired.get(properties.resolveKey);
         const eventUrl = eventsUrl + '/' + encodeURIComponent(event.id);
         if (!replacement) {
@@ -184,16 +184,16 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
         }
       }
       for (const event of desired.values()) {
-        if (!current()) return;
+        if (!await current()) return;
         const response = await google(eventsUrl, 'POST', event);
         if (!response.ok) throw new Error('Event creation failed');
       }
-      db.prepare(`
+      await db.prepare(`
         UPDATE calendar_exports SET synced_revision = ?, retry_at = 0, error = NULL
         WHERE account = ? AND credential = ? AND enabled = 1
       `).run(job.revision, job.account, job.credential);
     } catch {
-      db.prepare(`
+      await db.prepare(`
         UPDATE calendar_exports SET retry_at = ?, error = ?
         WHERE account = ? AND credential = ? AND enabled = 1
       `).run(Date.now() + 60_000, 'Google Calendar sync paused after an error. Resolve will retry.', job.account, job.credential);
@@ -204,7 +204,7 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
     if (sweeping) return;
     sweeping = true;
     try {
-      const jobs = db.prepare(`
+      const jobs = await db.prepare(`
         SELECT calendar_exports.*, accounts.tracker FROM calendar_exports JOIN accounts ON accounts.id = calendar_exports.account
         WHERE enabled = 1 AND credential IS NOT NULL AND revision <> synced_revision AND retry_at <= ?
       `).all(Date.now());

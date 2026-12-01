@@ -1,5 +1,6 @@
-import { randomBytes } from 'node:crypto';
-import { dateKey, endDate, parseDate } from './public/schedule.js';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { containsSlur } from './message-moderation.mjs';
+import { addDays, dateKey, endDate, parseDate, trackerStats } from './public/schedule.js';
 
 const username = value => typeof value === 'string' ? value.trim().toLowerCase().replace(/^@/, '') : '';
 const validInvite = value => typeof value === 'string' && /^[a-f0-9]{48}$/.test(value);
@@ -8,8 +9,8 @@ const categories = new Set(['Personal', 'Health', 'Social', 'Academic', 'Monetar
 const durations = new Set(['week', 'month', 'quarter', 'half', 'year', 'custom']);
 const repeats = new Set(['flex', 'daily', 'alternate', 'weekly', 'custom']);
 
-export function createFriends(db) {
-  db.exec(`
+export async function createFriends(db) {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS friend_profiles (
       account INTEGER PRIMARY KEY REFERENCES accounts(id),
       username TEXT NOT NULL UNIQUE,
@@ -34,6 +35,12 @@ export function createFriends(db) {
       CHECK (owner <> recipient)
     );
     CREATE INDEX IF NOT EXISTS resolution_shares_recipient ON resolution_shares (recipient);
+    CREATE TABLE IF NOT EXISTS personal_resolution_changes (
+      account INTEGER NOT NULL REFERENCES accounts(id),
+      goal TEXT NOT NULL,
+      removed INTEGER NOT NULL,
+      PRIMARY KEY (account, goal)
+    );
     CREATE TABLE IF NOT EXISTS friend_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       sender INTEGER NOT NULL REFERENCES friend_profiles(account),
@@ -45,6 +52,13 @@ export function createFriends(db) {
       CHECK (sender <> recipient)
     );
     CREATE INDEX IF NOT EXISTS friend_messages_thread ON friend_messages (sender, recipient, id);
+    CREATE TABLE IF NOT EXISTS friend_message_reads (
+      recipient INTEGER NOT NULL REFERENCES friend_profiles(account),
+      sender INTEGER NOT NULL REFERENCES friend_profiles(account),
+      through_id INTEGER NOT NULL,
+      PRIMARY KEY (recipient, sender)
+    );
+    CREATE INDEX IF NOT EXISTS friend_messages_inbox ON friend_messages (recipient, sender, id);
     CREATE INDEX IF NOT EXISTS friend_messages_rate ON friend_messages (sender, sent_at);
     CREATE TRIGGER IF NOT EXISTS remove_deleted_resolution_shares
     AFTER UPDATE OF tracker ON accounts
@@ -55,8 +69,8 @@ export function createFriends(db) {
       );
     END;
   `);
-  if (!db.prepare('PRAGMA table_info(resolution_shares)').all().some(column => column.name === 'accepted')) {
-    db.exec('ALTER TABLE resolution_shares ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0');
+  if (!(await db.prepare('PRAGMA table_info(resolution_shares)').all()).some(column => column.name === 'accepted')) {
+    await db.exec('ALTER TABLE resolution_shares ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0');
   }
 
   const profile = db.prepare('SELECT username FROM friend_profiles WHERE account = ?');
@@ -70,9 +84,9 @@ export function createFriends(db) {
   const error = (status, message) => ({ status, body: { error: message } });
   const ok = body => ({ status: 200, body });
   const pair = (account, other) => [Math.min(account, other), Math.max(account, other)];
-  const inviteOwner = token => validInvite(token) ? byInvite.get(token, Date.now()) : undefined;
-  const canShare = (account, other) => Number.isSafeInteger(other) && other > 0 && account !== other &&
-    relationship.get(...pair(account, other))?.accepted === 1;
+  const inviteOwner = async token => validInvite(token) ? byInvite.get(token, Date.now()) : undefined;
+  const canShare = async (account, other) => Number.isSafeInteger(other) && other > 0 && account !== other &&
+    (await relationship.get(...pair(account, other)))?.accepted === 1;
   const getTracker = db.prepare('SELECT tracker FROM accounts WHERE id = ?');
   const shares = db.prepare('SELECT goal, accepted FROM resolution_shares WHERE owner = ? AND recipient = ?');
   const removeShare = db.prepare('DELETE FROM resolution_shares WHERE owner = ? AND recipient = ? AND goal = ?');
@@ -93,10 +107,10 @@ export function createFriends(db) {
     WHERE s.recipient = ? AND f.accepted = 1 ORDER BY p.username, s.goal
   `);
 
-  function messages(account, other, before) {
-    if (!canShare(account, other)) return error(404, 'Choose an accepted friend.');
+  async function messages(account, other, before) {
+    if (!await canShare(account, other)) return error(404, 'Choose an accepted friend.');
     if (before !== undefined && (!Number.isSafeInteger(before) || before <= 0)) return error(400, 'Invalid message cursor.');
-    const rows = db.prepare(`
+    const rows = await db.prepare(`
       SELECT id, sender = ? AS own, body, sent_at AS sentAt
       FROM friend_messages
       WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
@@ -105,29 +119,64 @@ export function createFriends(db) {
     return ok({ messages: rows.slice(0, 50).reverse(), hasEarlier: rows.length > 50 });
   }
 
-  function sendMessage(account, data) {
+  const unreadMessages = db.prepare(`
+    SELECT 1 FROM friend_messages AS m
+    JOIN friendships AS f ON f.first_account = min(m.sender, m.recipient)
+      AND f.second_account = max(m.sender, m.recipient) AND f.accepted = 1
+    LEFT JOIN friend_message_reads AS r ON r.recipient = m.recipient AND r.sender = m.sender
+    WHERE m.recipient = ? AND m.id > coalesce(r.through_id, 0)
+    LIMIT 1
+  `);
+
+  async function unread(account) {
+    return ok({ unread: Boolean(await unreadMessages.get(account)) });
+  }
+
+  async function markMessagesRead(account, { friend, through }) {
+    if (!await canShare(account, friend)) return error(404, 'Choose an accepted friend.');
+    if (!Number.isSafeInteger(through) || through <= 0 ||
+        !await db.prepare('SELECT 1 FROM friend_messages WHERE id = ? AND sender = ? AND recipient = ?').get(through, friend, account)) {
+      return error(400, 'Choose a message from this conversation.');
+    }
+    await db.prepare(`
+      INSERT INTO friend_message_reads (recipient, sender, through_id) VALUES (?, ?, ?)
+      ON CONFLICT (recipient, sender) DO UPDATE SET through_id = max(through_id, excluded.through_id)
+    `).run(account, friend, through);
+    return ok({});
+  }
+
+  async function sendMessage(account, data) {
     const { friend, key } = data;
     const body = typeof data.body === 'string' ? data.body.trim() : '';
-    if (!canShare(account, friend)) return error(404, 'Choose an accepted friend.');
+    if (!await canShare(account, friend)) return error(404, 'Choose an accepted friend.');
     if (!body || body.length > 1000 || typeof key !== 'string' || !/^[a-f0-9-]{36}$/.test(key)) {
       return error(400, 'Enter a message of 1–1,000 characters.');
     }
-    const existing = db.prepare('SELECT recipient, body FROM friend_messages WHERE sender = ? AND client_key = ?').get(account, key);
+    const existing = await db.prepare('SELECT recipient, body FROM friend_messages WHERE sender = ? AND client_key = ?').get(account, key);
     if (existing) {
       if (existing.recipient !== friend || existing.body !== body) return error(409, 'This message was already sent.');
       return messages(account, friend);
     }
+    if (containsSlur(body)) {
+      return {
+        status: 422,
+        body: { code: 'message_flagged', error: 'Message flagged for a slur. Edit it before sending.' },
+      };
+    }
     const now = Date.now();
-    if (db.prepare('SELECT count(*) AS count FROM friend_messages WHERE sender = ? AND sent_at > ?').get(account, now - 60_000).count >= 30) {
+    if ((await db.prepare('SELECT count(*) AS count FROM friend_messages WHERE sender = ? AND sent_at > ?').get(account, now - 60_000)).count >= 30) {
       return error(429, 'Too many messages. Try again in a minute.');
     }
-    db.prepare('INSERT INTO friend_messages (sender, recipient, client_key, body, sent_at) VALUES (?, ?, ?, ?, ?)')
+    await db.prepare('INSERT INTO friend_messages (sender, recipient, client_key, body, sent_at) VALUES (?, ?, ?, ?, ?)')
       .run(account, friend, key, body, now);
     return messages(account, friend);
   }
 
-  function resolutions(account) {
-    const { goals } = JSON.parse(getTracker.get(account).tracker);
+  async function trackerFor(account) {
+    return JSON.parse((await getTracker.get(account)).tracker);
+  }
+
+  function resolutions({ goals }) {
     return goals.filter(goal => typeof goal?.id === 'string' && typeof goal.title === 'string').map(goal => {
       const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
       const start = date(goal.start);
@@ -147,68 +196,177 @@ export function createFriends(db) {
     });
   }
 
-  function sharedResolutions(account, other) {
-    if (!canShare(account, other)) return error(404, 'Choose an accepted friend.');
-    const outgoing = shares.all(account, other);
-    const received = new Set(shares.all(other, account).filter(row => row.accepted).map(row => row.goal));
+  async function sharedResolutions(account, other, week) {
+    if (!await canShare(account, other)) return error(404, 'Choose an accepted friend.');
+    const outgoing = await shares.all(account, other);
+    const received = new Set((await shares.all(other, account)).filter(row => row.accepted).map(row => row.goal));
+    const ownTracker = await trackerFor(account);
+    const friendTracker = received.size ? await trackerFor(other) : { goals: [] };
+    let progress;
+    if (week != null) {
+      if (!resolutionDate(week) || parseDate(week).getDay() !== 1) return error(400, 'Choose a valid week.');
+      const start = parseDate(week);
+      const end = addDays(start, 6);
+      const accepted = new Set(outgoing.filter(row => row.accepted).map(row => row.goal));
+      const summarize = (tracker, selected) => {
+        const { planned, done, logged } = trackerStats({
+          goals: tracker.goals.filter(goal => selected.has(goal?.id)),
+          checks: tracker.checks,
+        }, start, end);
+        return { planned, done, logged };
+      };
+      progress = {
+        own: summarize(ownTracker, accepted),
+        friend: summarize(friendTracker, received),
+      };
+    }
     return ok({
-      own: resolutions(account),
+      progress,
+      own: resolutions(ownTracker),
       shared: outgoing.map(row => row.goal),
       pending: outgoing.filter(row => !row.accepted).map(row => row.goal),
-      received: received.size ? resolutions(other).filter(goal => received.has(goal.id)) : [],
+      received: resolutions(friendTracker).filter(goal => received.has(goal.id)),
     });
   }
 
-  function weeklyShares(account) {
+  async function weeklyShares(account) {
     const received = [];
     const pending = [];
     const goalsByOwner = new Map();
-    for (const row of incomingShares.all(account)) {
+    for (const row of await incomingShares.all(account)) {
       if (!goalsByOwner.has(row.owner)) {
-        goalsByOwner.set(row.owner, new Map(resolutions(row.owner).map(goal => [goal.id, goal])));
+        goalsByOwner.set(row.owner, new Map(resolutions(await trackerFor(row.owner)).map(goal => [goal.id, goal])));
       }
       const goal = goalsByOwner.get(row.owner).get(row.goal);
       if (!goal) continue;
       if (row.accepted) received.push({ owner: row.owner, username: row.username, goal });
       else pending.push({ owner: row.owner, username: row.username, id: goal.id, title: goal.title });
     }
-    return ok({ outgoing: outgoingShares.all(account), received, pending });
+    const changes = await personalChanges.all(account);
+    const retained = new Set(changes.filter(row => !row.removed).map(row => row.goal));
+    return ok({
+      outgoing: await outgoingShares.all(account), received, pending,
+      retained: retained.size ? (await trackerFor(account)).goals.filter(goal => retained.has(goal?.id)) : [],
+      removed: changes.filter(row => row.removed).map(row => row.goal),
+    });
   }
 
-  function answerShare(account, data) {
+  async function answerShare(account, data) {
     const { owner, goal, accept } = data;
-    if (!canShare(account, owner) || typeof goal !== 'string' || typeof accept !== 'boolean') {
+    if (!await canShare(account, owner) || typeof goal !== 'string' || typeof accept !== 'boolean') {
       return error(404, 'This resolution invitation is no longer available.');
     }
     const changed = accept
-      ? db.prepare('UPDATE resolution_shares SET accepted = 1 WHERE owner = ? AND recipient = ? AND goal = ?').run(owner, account, goal)
-      : db.prepare('DELETE FROM resolution_shares WHERE owner = ? AND recipient = ? AND goal = ? AND accepted = 0').run(owner, account, goal);
+      ? await db.prepare('UPDATE resolution_shares SET accepted = 1 WHERE owner = ? AND recipient = ? AND goal = ?').run(owner, account, goal)
+      : await db.prepare('DELETE FROM resolution_shares WHERE owner = ? AND recipient = ? AND goal = ? AND accepted = 0').run(owner, account, goal);
     if (!changed.changes) return error(404, 'This resolution invitation is no longer available.');
     return weeklyShares(account);
   }
 
-  function shareResolutions(account, other, ids) {
-    if (!canShare(account, other)) return error(404, 'Choose an accepted friend.');
-    const own = new Set(resolutions(account).map(goal => goal.id));
+  const saveTracker = db.prepare('UPDATE accounts SET tracker = ? WHERE id = ?');
+  const personalChanges = db.prepare('SELECT goal, removed FROM personal_resolution_changes WHERE account = ?');
+  const recordChange = db.prepare(`
+    INSERT INTO personal_resolution_changes (account, goal, removed) VALUES (?, ?, ?)
+    ON CONFLICT (account, goal) DO UPDATE SET removed = excluded.removed
+  `);
+  const sharesForGoal = db.prepare('SELECT recipient, accepted FROM resolution_shares WHERE owner = ? AND goal = ?');
+
+  async function preserveResolutions(sharesToPreserve) {
+    const originals = new Map();
+    const updates = new Map();
+    const copies = [];
+    for (const { owner, recipient, goal } of sharesToPreserve) {
+      if (!originals.has(owner)) originals.set(owner, await trackerFor(owner));
+      const source = originals.get(owner).goals.find(item => item?.id === goal);
+      if (!source) continue;
+      if (!updates.has(recipient)) updates.set(recipient, await trackerFor(recipient));
+      const id = randomUUID();
+      updates.get(recipient).goals.push({ ...source, id });
+      copies.push({ recipient, id });
+    }
+    const payloads = [...updates].map(([recipient, tracker]) => [recipient, JSON.stringify(tracker)]);
+    if (payloads.some(([, payload]) => payload.length > 250_000)) {
+      return error(409, 'A participant’s tracker has no room for a copy of the shared resolution.');
+    }
+    for (const [recipient, payload] of payloads) await saveTracker.run(payload, recipient);
+    for (const { recipient, id } of copies) await recordChange.run(recipient, id, 0);
+  }
+
+  async function leaveResolution(account, { owner = account, goal }) {
+    if (!Number.isSafeInteger(owner) || typeof goal !== 'string') return error(400, 'Choose a shared resolution.');
+    if (account !== owner) {
+      const result = await db.prepare(
+        'DELETE FROM resolution_shares WHERE owner = ? AND recipient = ? AND goal = ? AND accepted = 1'
+      ).run(owner, account, goal);
+      return result.changes ? ok({}) : error(404, 'This shared resolution is no longer available.');
+    }
+    const participants = await sharesForGoal.all(account, goal);
+    if (!participants.length) return error(404, 'This shared resolution is no longer available.');
+    const failure = await preserveResolutions(participants.filter(row => row.accepted)
+      .map(({ recipient }) => ({ owner, recipient, goal })));
+    if (failure) return failure;
+    return removePersonalResolution(account, goal, await trackerFor(account));
+  }
+
+  async function removePersonalResolution(account, goal, tracker) {
+    tracker.goals = tracker.goals.filter(item => item?.id !== goal);
+    delete tracker.checks[goal];
+    await saveTracker.run(JSON.stringify(tracker), account);
+    await recordChange.run(account, goal, 1);
+    return ok({});
+  }
+
+  async function deletePersonalResolution(account, goal) {
+    if (typeof goal !== 'string') return error(400, 'Choose a resolution.');
+    if ((await sharesForGoal.all(account, goal)).length) {
+      return error(409, 'Use Leave shared resolution to remove a shared goal.');
+    }
+    const tracker = await trackerFor(account);
+    if (!tracker.goals.some(item => item?.id === goal)) return ok({});
+    return removePersonalResolution(account, goal, tracker);
+  }
+
+  async function savePersonalTracker(account, tracker) {
+    return db.transaction(async () => {
+      const ids = new Set(tracker.goals.map(goal => goal?.id));
+      const shared = await db.prepare('SELECT DISTINCT goal FROM resolution_shares WHERE owner = ?').all(account);
+      if (shared.some(({ goal }) => !ids.has(goal))) {
+        return error(409, 'Use Leave shared resolution to remove a shared goal.');
+      }
+      const changes = await personalChanges.all(account);
+      const removed = new Set(changes.filter(row => row.removed).map(row => row.goal));
+      const retain = new Set(changes.filter(row => !row.removed && !ids.has(row.goal)).map(row => row.goal));
+      tracker.goals = tracker.goals.filter(goal => !removed.has(goal?.id));
+      for (const id of removed) delete tracker.checks[id];
+      if (retain.size) {
+        const previous = await trackerFor(account);
+        tracker.goals.push(...previous.goals.filter(goal => retain.has(goal?.id)));
+        for (const id of retain) {
+          if (previous.checks[id]) tracker.checks[id] = previous.checks[id];
+        }
+      }
+      const payload = JSON.stringify(tracker);
+      if (payload.length > 250_000) return error(413, 'This tracker is too large to save.');
+      await saveTracker.run(payload, account);
+      return ok({});
+    });
+  }
+
+  async function shareResolutions(account, other, ids) {
+    if (!await canShare(account, other)) return error(404, 'Choose an accepted friend.');
+    const own = new Set(resolutions(await trackerFor(account)).map(goal => goal.id));
     if (!Array.isArray(ids) || ids.some(id => !own.has(id))) {
       return error(400, 'Choose resolutions from your own list.');
     }
-    db.exec('BEGIN');
-    try {
-      const selected = new Set(ids);
-      for (const row of shares.all(account, other)) {
-        if (!selected.has(row.goal)) removeShare.run(account, other, row.goal);
-      }
-      for (const id of selected) addShare.run(account, other, id);
-      db.exec('COMMIT');
-    } catch (exception) {
-      db.exec('ROLLBACK');
-      throw exception;
+    const selected = new Set(ids);
+    for (const row of await shares.all(account, other)) {
+      if (!row.accepted && !selected.has(row.goal)) await removeShare.run(account, other, row.goal);
     }
+    for (const id of selected) await addShare.run(account, other, id);
     return sharedResolutions(account, other);
   }
 
-  function newResolution(account, submitted, recipients) {
+  async function newResolution(account, submitted, recipients) {
     if (!submitted || typeof submitted !== 'object') return error(400, 'Enter a valid resolution.');
     const { id, title, category, duration, start, end, repeat, weekday, interval, unit } = submitted;
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id) ||
@@ -220,53 +378,45 @@ export function createFriends(db) {
           Number(interval) < 1 || Number(interval) > 365))) {
       return error(400, 'Enter a valid resolution and schedule.');
     }
-    if (!Array.isArray(recipients) || !recipients.length || recipients.some(other => !canShare(account, other))) {
-      return error(400, 'Choose at least one accepted friend.');
+    if (!Array.isArray(recipients) || !recipients.length) return error(400, 'Choose at least one accepted friend.');
+    for (const other of new Set(recipients)) {
+      if (!await canShare(account, other)) return error(400, 'Choose at least one accepted friend.');
     }
     const goal = { id, title: title.trim(), category, duration, start, repeat };
     if (duration === 'custom') goal.end = end;
     if (repeat === 'weekly') goal.weekday = String(weekday);
     if (repeat === 'custom') Object.assign(goal, { interval: String(interval), unit });
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const tracker = JSON.parse(getTracker.get(account).tracker);
-      const existing = tracker.goals.find(item => item?.id === id);
-      if (existing) {
-        const previousRecipients = db.prepare('SELECT recipient FROM resolution_shares WHERE owner = ? AND goal = ?').all(account, id);
-        db.exec('COMMIT');
-        const requested = new Set(recipients);
-        if (JSON.stringify(existing) !== JSON.stringify(goal) || previousRecipients.length !== requested.size ||
-            previousRecipients.some(row => !requested.has(row.recipient))) {
-          return error(409, 'This resolution was already saved. Open it to make changes.');
-        }
-        return ok({ tracker });
+    const tracker = JSON.parse((await getTracker.get(account)).tracker);
+    const existing = tracker.goals.find(item => item?.id === id);
+    if (existing) {
+      const previousRecipients = await db.prepare('SELECT recipient FROM resolution_shares WHERE owner = ? AND goal = ?').all(account, id);
+      const requested = new Set(recipients);
+      if (JSON.stringify(existing) !== JSON.stringify(goal) || previousRecipients.length !== requested.size ||
+          previousRecipients.some(row => !requested.has(row.recipient))) {
+        return error(409, 'This resolution was already saved. Open it to make changes.');
       }
-      tracker.goals.push(goal);
-      const payload = JSON.stringify(tracker);
-      if (payload.length > 250_000) {
-        db.exec('ROLLBACK');
-        return error(413, 'This tracker is too large to save.');
-      }
-      db.prepare('UPDATE accounts SET tracker = ? WHERE id = ?').run(payload, account);
-      for (const recipient of new Set(recipients)) addShare.run(account, recipient, id);
-      db.exec('COMMIT');
       return ok({ tracker });
-    } catch (exception) {
-      db.exec('ROLLBACK');
-      throw exception;
     }
+    tracker.goals.push(goal);
+    const payload = JSON.stringify(tracker);
+    if (payload.length > 250_000) {
+      return error(413, 'This tracker is too large to save.');
+    }
+    await db.prepare('UPDATE accounts SET tracker = ? WHERE id = ?').run(payload, account);
+    for (const recipient of new Set(recipients)) await addShare.run(account, recipient, id);
+    return ok({ tracker });
   }
 
-  function list(account, token) {
-    const rows = db.prepare(`
+  async function list(account, token) {
+    const rows = await db.prepare(`
       SELECT friend_profiles.account AS id, friend_profiles.username, requester, accepted
       FROM friendships JOIN friend_profiles
         ON friend_profiles.account = CASE WHEN first_account = ? THEN second_account ELSE first_account END
       WHERE first_account = ? OR second_account = ? ORDER BY friend_profiles.username
     `).all(account, account, account);
-    const owner = inviteOwner(token);
+    const owner = await inviteOwner(token);
     return ok({
-      username: profile.get(account)?.username || '',
+      username: (await profile.get(account))?.username || '',
       friends: rows.filter(row => row.accepted).map(({ id, username }) => ({ id, username })),
       incoming: rows.filter(row => !row.accepted && row.requester !== account).map(({ id, username }) => ({ id, username })),
       outgoing: rows.filter(row => !row.accepted && row.requester === account).map(({ id, username }) => ({ id, username })),
@@ -274,56 +424,86 @@ export function createFriends(db) {
     });
   }
 
-  function update(account, action, data) {
+  async function update(account, action, data) {
     if (action === 'messages') return sendMessage(account, data);
+    if (action === 'read-messages') return markMessagesRead(account, data);
     if (action === 'answer-resolution') return answerShare(account, data);
+    if (action === 'delete-resolution') return deletePersonalResolution(account, data.goal);
+    if (action === 'leave-resolution') return leaveResolution(account, data);
     if (action === 'new-resolution') return newResolution(account, data.goal, data.recipients);
     if (action === 'share') return shareResolutions(account, data.friend, data.goals);
     if (action === 'username') {
       const name = username(data.username);
       if (!/^[a-z0-9_]{3,24}$/.test(name)) return error(400, 'Use 3–24 letters, numbers, or underscores.');
-      const owner = byUsername.get(name);
+      const owner = await byUsername.get(name);
       if (owner && owner.account !== account) return error(409, 'That username is taken.');
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO friend_profiles (account, username) VALUES (?, ?)
         ON CONFLICT(account) DO UPDATE SET username = excluded.username
       `).run(account, name);
       return ok({ username: name });
     }
-    if (!profile.get(account)) return error(400, 'Choose a username first.');
+    if (!await profile.get(account)) return error(400, 'Choose a username first.');
     if (action === 'invite') {
-      const existing = db.prepare('SELECT invite FROM friend_profiles WHERE account = ? AND invite_expires > ?').get(account, Date.now());
+      const existing = await db.prepare('SELECT invite FROM friend_profiles WHERE account = ? AND invite_expires > ?').get(account, Date.now());
       if (existing?.invite) return ok({ invite: existing.invite });
       const invite = randomBytes(24).toString('hex');
-      db.prepare('UPDATE friend_profiles SET invite = ?, invite_expires = ? WHERE account = ?')
+      await db.prepare('UPDATE friend_profiles SET invite = ?, invite_expires = ? WHERE account = ?')
         .run(invite, Date.now() + 7 * 86_400_000, account);
       return ok({ invite });
     }
     if (action === 'request' || action === 'join') {
       const invite = action === 'join';
-      const other = invite ? inviteOwner(data.invite) : byUsername.get(username(data.username));
+      const other = invite ? await inviteOwner(data.invite) : await byUsername.get(username(data.username));
       if (!other) return error(404, invite ? 'This invite link has expired or is invalid.' : 'No account has that username.');
       if (other.account === account) return error(400, 'You already own this account.');
       const accounts = pair(account, other.account);
-      const current = relationship.get(...accounts);
+      const current = await relationship.get(...accounts);
       const accepted = invite || current?.accepted || (current && current.requester !== account);
-      saveRelationship.run(...accounts, account, Number(Boolean(accepted)));
+      await saveRelationship.run(...accounts, account, Number(Boolean(accepted)));
       return ok({ accepted: Boolean(accepted), alreadyFriends: Boolean(current?.accepted) });
+    }
+    if (action === 'remove') {
+      const other = data.id;
+      if (!Number.isSafeInteger(other) || other <= 0 || other === account) return error(400, 'Choose a friend.');
+      if (await canShare(account, other)) {
+        const accepted = await db.prepare(`
+          SELECT owner, recipient, goal FROM resolution_shares WHERE accepted = 1
+          AND ((owner = ? AND recipient = ?) OR (owner = ? AND recipient = ?))
+        `).all(account, other, other, account);
+        const failure = await preserveResolutions(accepted);
+        if (failure) return failure;
+      }
+      const removed = await db.prepare('DELETE FROM friendships WHERE first_account = ? AND second_account = ? AND accepted = 1')
+        .run(...pair(account, other));
+      if (removed.changes) {
+        await db.prepare('DELETE FROM resolution_shares WHERE (owner = ? AND recipient = ?) OR (owner = ? AND recipient = ?)')
+          .run(account, other, other, account);
+      }
+      return ok({});
     }
     if (!Number.isSafeInteger(data.id) || data.id <= 0 || data.id === account) return error(400, 'Choose a friend request.');
     const accounts = pair(account, data.id);
-    const current = relationship.get(...accounts);
+    const current = await relationship.get(...accounts);
     if (!current || current.accepted) return error(404, 'This request is no longer pending.');
     if (action === 'cancel' ? current.requester !== account : current.requester === account) {
       return error(403, 'You cannot change this request.');
     }
     if (action === 'accept') {
-      db.prepare('UPDATE friendships SET accepted = 1 WHERE first_account = ? AND second_account = ?').run(...accounts);
+      await db.prepare('UPDATE friendships SET accepted = 1 WHERE first_account = ? AND second_account = ?').run(...accounts);
     } else {
-      db.prepare('DELETE FROM friendships WHERE first_account = ? AND second_account = ?').run(...accounts);
+      await db.prepare('DELETE FROM friendships WHERE first_account = ? AND second_account = ?').run(...accounts);
     }
     return ok({});
   }
 
-  return { list, update, sharedResolutions, weeklyShares, messages };
+  return {
+    list: (...args) => db.transaction(() => list(...args), 'read'),
+    update: (...args) => db.transaction(() => update(...args)),
+    sharedResolutions: (...args) => db.transaction(() => sharedResolutions(...args), 'read'),
+    weeklyShares: (...args) => db.transaction(() => weeklyShares(...args), 'read'),
+    messages: (...args) => db.transaction(() => messages(...args), 'read'),
+    unread,
+    savePersonalTracker,
+  };
 }

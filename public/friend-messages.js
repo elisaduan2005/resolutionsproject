@@ -1,4 +1,6 @@
 export function createFriendMessages({ api, get, accountHeader }) {
+  const tabIcon = get('tab-icon');
+  const pageTitle = document.title;
   const section = get('friend-messages');
   const list = get('friend-message-list');
   const scroll = get('friend-message-scroll');
@@ -6,6 +8,7 @@ export function createFriendMessages({ api, get, accountHeader }) {
   const status = get('friend-message-status');
   const form = get('friend-message-form');
   const draft = get('friend-message-body');
+  const flag = get('friend-message-flag');
   const send = form.querySelector('[type="submit"]');
   const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   let friend;
@@ -15,6 +18,62 @@ export function createFriendMessages({ api, get, accountHeader }) {
   let request;
   let sending = false;
   let draftKey;
+  let account = '';
+  let badgeRequest;
+  let readThrough = new Map();
+
+  function drawBadge(unread) {
+    const icon = unread ? '/favicon-unread.png' : '/favicon.png';
+    if (tabIcon.getAttribute('href') !== icon) tabIcon.href = icon;
+    document.title = unread ? 'Unread message · ' + pageTitle : pageTitle;
+  }
+
+  async function refreshBadge() {
+    if (!account || badgeRequest) return;
+    const key = Symbol();
+    badgeRequest = key;
+    try {
+      const result = await api('friends/unread-messages', undefined, accountHeader());
+      if (badgeRequest === key) drawBadge(result.unread);
+    } catch (error) {
+      if (badgeRequest === key && error.status === 401) drawBadge(false);
+    } finally {
+      if (badgeRequest === key) badgeRequest = undefined;
+    }
+  }
+
+  function setAccount(email) {
+    if (email === account) return;
+    account = email;
+    badgeRequest = undefined;
+    readThrough = new Map();
+    drawBadge(false);
+    void refreshBadge();
+  }
+
+  async function markRead() {
+    if (!active || !friend || document.hidden) return;
+    const sender = friend.id;
+    const through = entries.findLast(entry => !entry.own)?.id;
+    const reads = readThrough;
+    const previous = reads.get(sender) || 0;
+    if (!through || through <= previous) return;
+    reads.set(sender, through);
+    try {
+      await api('friends/read-messages', { friend: sender, through }, accountHeader());
+      if (reads !== readThrough) return;
+      badgeRequest = undefined;
+      void refreshBadge();
+    } catch {
+      if (reads.get(sender) === through) reads.set(sender, previous);
+    }
+  }
+
+  function flagDraft(message = '') {
+    flag.textContent = message;
+    if (message) draft.setAttribute('aria-invalid', 'true');
+    else draft.removeAttribute('aria-invalid');
+  }
 
   function element(tag, text) {
     const node = document.createElement(tag);
@@ -57,6 +116,7 @@ export function createFriendMessages({ api, get, accountHeader }) {
       if (before) scroll.scrollTop += scroll.scrollHeight - height;
       else if (nearBottom || sending) scroll.scrollTop = scroll.scrollHeight;
     } else status.textContent = '';
+    if (!before && (nearBottom || initial || sending)) void markRead();
   }
 
   async function refresh(before) {
@@ -99,6 +159,7 @@ export function createFriendMessages({ api, get, accountHeader }) {
       sending = false;
       draftKey = undefined;
       draft.value = '';
+      flagDraft();
       send.disabled = earlier.disabled = false;
       draw();
       status.textContent = friend ? 'Loading messages…' : '';
@@ -106,7 +167,18 @@ export function createFriendMessages({ api, get, accountHeader }) {
     if (opening || changed) void refresh();
   }
 
-  draft.oninput = () => { draftKey = undefined; };
+  scroll.addEventListener('scroll', () => {
+    if (scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 48) void markRead();
+  });
+  draft.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!event.repeat && draft.value.trim() && !sending) form.requestSubmit(send);
+  });
+  draft.oninput = () => {
+    draftKey = undefined;
+    flagDraft();
+  };
   form.onsubmit = async event => {
     event.preventDefault();
     const body = draft.value.trim();
@@ -117,6 +189,7 @@ export function createFriendMessages({ api, get, accountHeader }) {
     send.disabled = true;
     earlier.disabled = true;
     status.textContent = '';
+    flagDraft();
     draftKey ??= crypto.randomUUID();
     const messageKey = draftKey;
     try {
@@ -128,7 +201,13 @@ export function createFriendMessages({ api, get, accountHeader }) {
       }
       receive(result);
     } catch (error) {
-      if (request === key) status.textContent = error.message;
+      if (request !== key) return;
+      if (error.code === 'message_flagged') {
+        if (draftKey === messageKey) {
+          flagDraft(error.message);
+          draft.focus();
+        }
+      } else status.textContent = error.message;
     } finally {
       if (request === key) {
         request = undefined;
@@ -138,7 +217,12 @@ export function createFriendMessages({ api, get, accountHeader }) {
     }
   };
   earlier.onclick = () => void refresh(entries[0]?.id);
-  setInterval(() => void refresh(), 8_000);
-  document.addEventListener('visibilitychange', () => void refresh());
-  return { show };
+  function poll() {
+    void refreshBadge();
+    void refresh();
+  }
+
+  setInterval(poll, 8_000);
+  document.addEventListener('visibilitychange', poll);
+  return { show, setAccount };
 }

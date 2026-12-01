@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffffff">
 <title>Resolve — Resolution tracker</title>
+<link id="tab-icon" rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
@@ -95,9 +96,9 @@
           <p id="resolution-invite-status" role="status"></p>
           <ul id="resolution-invite-list" class="friends-list"></ul>
         </section>
-        <div class="grid-scroll"><table id="grid"></table></div>
+        <div class="grid-scroll"><table id="grid" role="table" aria-label="Weekly resolution check-ins"></table></div>
         <div id="overview" class="overview" hidden></div>
-        <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off scheduled dates. For flexible weekly goals, choose any day in the week.</p>
+        <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off any day within the resolution’s dates. Each day counts once.</p>
       </div>
       <section id="calendar" role="tabpanel" aria-labelledby="calendar-tab" hidden>
         <div class="calendar-actions">
@@ -132,13 +133,19 @@
               <div class="friend-buttons">
                 <button id="friend-new-resolution" class="button primary" type="button" hidden>New friend resolution</button>
                 <button id="friend-share-resolutions" class="button outline" type="button" hidden>Manage sharing</button>
+                <button id="friend-remove" class="button outline" type="button" hidden>Remove friend</button>
               </div>
             </div>
             <p id="friend-resolutions-status" role="status">Choose a friend to see shared resolutions.</p>
-            <div id="friend-resolutions-lists" hidden>
-              <section><h3 id="friend-received-heading"></h3><ul id="friend-received" class="friends-list"></ul></section>
-              <section><h3 id="friend-given-heading"></h3><ul id="friend-given" class="friends-list"></ul></section>
-            </div>
+            <section id="friend-progress" aria-labelledby="friend-progress-heading" hidden>
+              <h3 id="friend-progress-heading">Weekly progress</h3>
+              <p id="friend-progress-week"></p>
+              <div id="friend-progress-cards" class="friend-progress-cards"></div>
+            </section>
+            <section id="friend-shared-resolutions" aria-labelledby="friend-shared-heading" hidden>
+              <h3 id="friend-shared-heading"></h3>
+              <ul id="friend-shared-list" class="friends-list"></ul>
+            </section>
             <section id="friend-messages" class="friend-messages" aria-labelledby="friend-messages-heading" hidden>
               <h3 id="friend-messages-heading">Messages</h3>
               <div id="friend-message-scroll" class="friend-message-scroll" tabindex="0" aria-label="Conversation">
@@ -149,9 +156,10 @@
               <form id="friend-message-form" action="/api/friends/messages" method="post">
                 <label for="friend-message-body">Message</label>
                 <div class="friend-message-compose">
-                  <textarea id="friend-message-body" name="body" rows="2" maxlength="1000" required></textarea>
+                  <textarea id="friend-message-body" aria-describedby="friend-message-flag" name="body" rows="2" maxlength="1000" required></textarea>
                   <button class="button primary" type="submit">Send</button>
                 </div>
+                <p id="friend-message-flag" role="alert"></p>
               </form>
             </section>
           </div>
@@ -161,6 +169,7 @@
   </div>
   <p id="status" role="status"></p>
 </main>
+<footer class="site-footer">© 2026 Elisa Duan. All rights reserved.</footer>
 <dialog id="goal-dialog">
   <form id="goal-form">
     <div class="dialog-heading"><h2 id="goal-heading">New resolution</h2><button type="button" class="close" aria-label="Close">×</button></div>

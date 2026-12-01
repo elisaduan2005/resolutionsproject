@@ -71,6 +71,9 @@ p{color:var(--muted)}
 .friend-message-scroll li p{white-space:pre-wrap;color:inherit;margin:0;font-size:14px}
 .friend-message-scroll li small{display:block;color:var(--muted);font-size:11px;margin-bottom:2px}
 .friend-message-compose{display:flex;align-items:end;gap:8px}
+#friend-message-flag{color:#a02347;font-weight:700}
+#friend-message-flag:empty{margin:0}
+.friend-message-compose textarea[aria-invalid=true]{border-color:#a02347}
 .friend-message-compose textarea{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;color:inherit;resize:vertical}
 .resolution-invitations{padding:12px 18px;background:var(--wash);border-top:1px solid var(--line)}
 .resolution-invitations h3{margin:0;font-size:15px}
@@ -160,7 +163,8 @@ button.goal-link:hover{text-decoration:underline}
 .duration{font-size:11px;font-weight:500;color:var(--muted);margin-left:5px}
 td.inactive{background:var(--wash);color:#8a8398}
 td.marked{background:var(--soft)}
-td input{width:20px;height:20px;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
+td.unscheduled:not(.marked){background:var(--wash)}
+.check-in-box{width:20px;height:20px;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
 .empty{padding:47px 16px;color:var(--muted)}
 .planner-note{padding:15px 22px;border-top:1px solid var(--line);font-size:13px}
 .planner-note span{color:var(--accent);margin-right:4px}
@@ -178,8 +182,7 @@ form input,form select{min-width:0;width:100%;border:1px solid var(--line);borde
 .text-button{background:none;color:var(--accent)}
 #account-error{font-size:13px;color:#a02347;margin-top:10px}
 #account-email{margin-top:12px;overflow-wrap:anywhere}
-@media(max-width:830px){.dashboard{grid-template-columns:1fr}.sidebar{grid-template-columns:1fr 1fr}.categories .filters{grid-template-columns:1fr 1fr}.planner{grid-row:1}}
-@media(max-width:540px){.layout{padding-top:27px}.intro{align-items:start;flex-direction:column;margin-bottom:19px}.sidebar{grid-template-columns:1fr}.planner-top{padding:14px 12px}.planner-note{padding:12px}.top-inner{height:60px}}
+@media(max-width:540px){.layout{padding-top:22px}.intro{align-items:start;flex-direction:column;margin-bottom:16px}.planner-top{padding-block:14px}.planner-note{padding:12px}.top-inner{height:60px}}
 
 .category-icon{display:inline-grid;place-items:center;min-width:27px;height:27px;border-radius:8px;background:var(--tint,var(--soft));font-size:15px;flex:none}
 .tag .category-icon{min-width:auto;height:auto;font-size:12px;background:none;margin-right:4px}
@@ -221,8 +224,6 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
   .header-actions{gap:6px}
   .header-actions .button{font-size:13px;padding-inline:9px}
   .theme-picker fieldset{left:0;right:auto}
-  .planner-tabs{padding-inline:8px;gap:0}
-  .planner-tabs button{font-size:13px}
 }
 .swatch{inline-size:16px;block-size:16px;border:1px solid #26283a25;border-radius:50%}
 .swatch.white{background:white}
@@ -255,4 +256,60 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .planner-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:0 22px 12px}
 .repeat-row{display:flex;align-items:flex-start;flex-wrap:wrap;gap:0 14px}
 .repeat-row .repeat-fields{grid-template-columns:100px auto}
-@media(max-width:540px){.planner-toolbar{margin-inline:12px}.layout{padding-top:22px}.intro{margin-bottom:16px}}
+
+.friend-progress-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;margin-top:8px}
+.friend-progress-cards > div{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);overflow-wrap:anywhere}
+.friend-progress-cards h4{margin:0 0 5px}
+.friend-progress-cards progress{width:100%;accent-color:var(--accent)}
+.site-footer{padding:16px;text-align:center;color:var(--muted);font-size:13px}
+
+.mobile-day{display:none}
+.check-in-target{display:inline-grid;place-items:center;min-width:44px;min-height:44px;cursor:pointer}
+.check-in-box{margin:0}
+
+@media(max-width:1100px){
+  .dashboard{grid-template-columns:minmax(0,1fr)}
+  .planner{grid-row:1}
+  .sidebar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .categories .filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+@media(max-width:700px){
+  .top-inner,.layout{padding-inline:12px}
+  .button,.planner-tabs button,.view-switch button,.filter,.close,.friends-sidebar #friends-list button{min-height:44px}
+  .planner-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding-inline:4px;gap:0}
+  .planner-tabs button{font-size:13px;padding-inline:4px}
+  .planner-top{padding-inline:12px;flex-wrap:wrap;gap:8px}
+  .week-controls .arrow{width:44px}
+  .planner-toolbar{margin-inline:12px}
+  .jump-date input{min-height:44px}
+  .sidebar{grid-template-columns:minmax(0,1fr)}
+
+  #grid,#grid tbody{display:block;min-width:0}
+  #grid thead{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #grid tbody{display:grid;gap:10px;padding:4px 8px 12px}
+  #grid tbody tr{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:12px}
+  #grid tbody th{grid-column:1/-1;width:auto;height:auto;padding:10px;border-top:0;border-right:0;border-radius:11px 11px 0 0}
+  #grid tbody td{display:grid;justify-items:center;align-content:start;min-width:0;height:auto;min-height:72px;padding:5px 0 0}
+  #grid tbody td:nth-child(2){border-bottom-left-radius:11px}
+  #grid tbody td:last-child{border-bottom-right-radius:11px}
+  #grid td.empty{grid-column:1/-1;border:0;padding:25px 10px}
+  .mobile-day{display:grid;justify-items:center;gap:1px;font-size:10px;color:var(--muted);line-height:1.15}
+  .mobile-day strong{font-size:13px;color:#28282b}
+  .today-cell .mobile-day strong{background:var(--accent);color:white;border-radius:5px;padding-inline:4px}
+  .check-in-target{width:100%;min-width:0}
+  .inactive-day,.shared-day > [role=img]{align-self:center;margin-top:11px}
+
+  .friends{padding:12px}
+  .friend-resolutions-header{align-items:start;flex-direction:column}
+  .friend-buttons .button{padding-inline:10px;white-space:normal}
+  .friend-progress-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .friend-progress-cards > div{padding:9px}
+  .friend-message-scroll{max-height:min(320px,45dvh)}
+  .overview{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 12px 12px}
+  dialog,#goal-dialog{width:calc(100% - 20px);padding:16px}
+  .dialog-actions{flex-wrap:wrap}
+  .goal-dates,.repeat-fields{grid-template-columns:minmax(0,1fr)}
+  .close{flex:none;width:44px}
+  form input,form select,form textarea,.jump-date input{font-size:16px}
+}
