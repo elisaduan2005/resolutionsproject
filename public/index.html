@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Resolve — Resolution tracker</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> Resolve<span class="brand-dot">.</span></a>
+    <div class="header-actions">
+      <details class="theme-picker">
+        <summary class="button outline">
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1a1.8 1.8 0 0 0 1.2-3.1 1.7 1.7 0 0 1 1.1-2.9H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z M7 11h.1 M10 7h.1 M15 7h.1 M18 10h.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          Theme
+        </summary>
+        <fieldset id="themes">
+          <legend>Color palette</legend>
+          <label><input type="radio" name="theme" value="white" checked><span class="swatch white"></span>White</label>
+          <label><input type="radio" name="theme" value="pink"><span class="swatch pink"></span>Baby pink</label>
+          <label><input type="radio" name="theme" value="lavender"><span class="swatch lavender"></span>Lavender</label>
+          <label><input type="radio" name="theme" value="mint"><span class="swatch mint"></span>Mint</label>
+          <label><input type="radio" name="theme" value="blue"><span class="swatch blue"></span>Sky blue</label>
+          <label><input type="radio" name="theme" value="peach"><span class="swatch peach"></span>Peach</label>
+        </fieldset>
+      </details>
+      <button id="account" class="button outline" type="button">Sign in</button>
+    </div>
+  </div>
+</header>
+<main class="layout">
+  <section class="intro">
+    <h1>My resolutions</h1>
+    <button id="add" class="button primary" type="button"><span aria-hidden="true">＋</span> New resolution</button>
+  </section>
+  <div class="dashboard">
+    <aside class="sidebar">
+      <section class="card progress">
+        <h2 id="progress-heading">Weekly progress</h2>
+        <div id="flower" class="flower">
+          <svg viewBox="0 0 160 144" aria-hidden="true">
+            <defs><ellipse id="petal" cx="80" cy="29" rx="11" ry="16"/></defs>
+            <ellipse class="flower-ground" cx="80" cy="132" rx="39" ry="6"/>
+            <path class="flower-stem" d="M80 128Q79 102 80 50"/>
+            <path class="flower-leaf" d="M80 104Q58 105 53 84Q72 84 80 104ZM80 113Q83 95 104 93Q102 111 80 113Z"/>
+            <g class="flower-head">
+              <g class="flower-petals">
+                <use href="#petal"/><use href="#petal" transform="rotate(60 80 50)"/>
+                <use href="#petal" transform="rotate(120 80 50)"/><use href="#petal" transform="rotate(180 80 50)"/>
+                <use href="#petal" transform="rotate(240 80 50)"/><use href="#petal" transform="rotate(300 80 50)"/>
+              </g>
+              <circle class="flower-center" cx="80" cy="50" r="11"/>
+              <path class="flower-center-detail" d="M77 48h.1m5 0h.1m-4 4h.1m5 1h.1"/>
+            </g>
+          </svg>
+          <strong id="percent">0%</strong><span>complete</span>
+        </div>
+        <p id="progress-copy"></p>
+      </section>
+      <section class="card categories">
+        <h2>Categories</h2>
+        <div id="filters" class="filters"></div>
+      </section>
+    </aside>
+    <section class="card planner">
+      <div class="planner-top">
+        <div><h2 id="planner-heading">Weekly check-in</h2><p id="week-label"></p></div>
+        <div class="week-controls">
+          <button id="previous" class="button outline arrow" aria-label="Previous week">‹</button>
+          <button id="current" class="button outline">Today</button>
+          <button id="next" class="button outline arrow" aria-label="Next week">›</button>
+        </div>
+      </div>
+      <div class="planner-toolbar">
+      <div id="view-switch" class="view-switch" aria-label="Planner view">
+        <button type="button" data-view="week" aria-pressed="true">Week</button>
+        <button type="button" data-view="month" aria-pressed="false">Month</button>
+        <button type="button" data-view="year" aria-pressed="false">Year</button>
+      </div>
+      <label class="jump-date">Jump to date <input id="jump-date" type="date"></label>
+      </div>
+      <div class="grid-scroll"><table id="grid"></table></div>
+      <div id="overview" class="overview" hidden></div>
+      <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off scheduled dates. For flexible weekly goals, choose any day in the week.</p>
+    </section>
+  </div>
+  <p id="status" role="status"></p>
+</main>
+<dialog id="goal-dialog">
+  <form id="goal-form">
+    <div class="dialog-heading"><h2 id="goal-heading">New resolution</h2><button type="button" class="close" aria-label="Close">×</button></div>
+    <label>Resolution<input name="title" maxlength="90" required placeholder="e.g. Read 20 pages"></label>
+    <fieldset id="category-choices" class="choice-group"><legend>Category</legend></fieldset>
+    <div class="goal-dates">
+      <label>Start date<input name="start" type="date" required></label>
+      <label id="end-field" hidden>End date<input name="end" type="date"></label>
+    </div>
+    <fieldset class="choice-group"><legend>Duration</legend>
+      <label><input type="radio" name="duration" value="week" checked><span>Week</span></label>
+      <label><input type="radio" name="duration" value="month"><span>Month</span></label>
+      <label><input type="radio" name="duration" value="quarter"><span>Quarter</span></label>
+      <label><input type="radio" name="duration" value="half"><span>Half a year</span></label>
+      <label><input type="radio" name="duration" value="year"><span>Year</span></label>
+      <label><input type="radio" name="duration" value="custom"><span>Custom</span></label>
+    </fieldset>
+    <div class="repeat-row">
+    <fieldset class="choice-group"><legend>Repeat</legend>
+      <label><input type="radio" name="repeat" value="flex" checked><span>Weekly · any day</span></label>
+      <label><input type="radio" name="repeat" value="daily"><span>Every day</span></label>
+      <label><input type="radio" name="repeat" value="alternate"><span>Every two days</span></label>
+      <label><input type="radio" name="repeat" value="weekly"><span>Weekly · same day</span></label>
+      <label><input type="radio" name="repeat" value="custom"><span>Custom interval</span></label>
+    </fieldset>
+    <div id="interval-fields" class="repeat-fields" hidden>
+      <label>Repeat every<input name="interval" type="number" min="1" max="365" step="1" value="1" required></label>
+      <fieldset class="choice-group"><legend>Unit</legend>
+        <label><input type="radio" name="unit" value="days"><span>Days</span></label>
+        <label><input type="radio" name="unit" value="weeks" checked><span>Weeks</span></label>
+      </fieldset>
+    </div>
+    </div>
+    <fieldset id="weekday-field" class="choice-group" hidden><legend>Day of week</legend>
+      <label><input type="radio" name="weekday" value="1" checked><span>Monday</span></label>
+      <label><input type="radio" name="weekday" value="2"><span>Tuesday</span></label>
+      <label><input type="radio" name="weekday" value="3"><span>Wednesday</span></label>
+      <label><input type="radio" name="weekday" value="4"><span>Thursday</span></label>
+      <label><input type="radio" name="weekday" value="5"><span>Friday</span></label>
+      <label><input type="radio" name="weekday" value="6"><span>Saturday</span></label>
+      <label><input type="radio" name="weekday" value="0"><span>Sunday</span></label>
+    </fieldset>
+    <div class="dialog-actions"><button id="delete" class="button danger" type="button" hidden>Delete</button><button class="button primary">Save resolution</button></div>
+  </form>
+</dialog>
+<dialog id="account-dialog">
+  <form id="account-form">
+    <div class="dialog-heading"><h2 id="account-heading">Sign in</h2><button type="button" class="close" aria-label="Close">×</button></div>
+    <p id="account-email" hidden></p>
+    <div id="credentials">
+      <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
+      <label>Password<input name="password" type="password" minlength="8" maxlength="128" required></label>
+    </div>
+    <div id="google-signup" class="google-signup" hidden>
+      <a class="button outline google-button" href="/auth/google"><span aria-hidden="true">G</span> Continue with Google</a>
+      <p id="google-note" hidden>Continue with Google becomes available once a Google OAuth client is connected. You can use a Gmail address with email signup now.</p>
+    </div>
+    <p id="account-error" role="alert"></p>
+    <div class="dialog-actions"><button id="switch-mode" type="button" class="button text-button">Create account</button><button id="account-submit" class="button primary">Sign in</button></div>
+  </form>
+</dialog>
+</body>
+</html>
