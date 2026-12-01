@@ -28,6 +28,7 @@
           <label><input type="radio" name="theme" value="peach"><span class="swatch peach"></span>Peach</label>
         </fieldset>
       </details>
+      <button id="add-friend" class="button outline" type="button">Add friend</button>
       <button id="account" class="button outline" type="button">Sign in</button>
     </div>
   </div>
@@ -37,7 +38,7 @@
     <h1>My resolutions</h1>
     <button id="add" class="button primary" type="button"><span aria-hidden="true">＋</span> New resolution</button>
   </section>
-  <div class="dashboard">
+  <div id="planner-dashboard" class="dashboard">
     <aside class="sidebar">
       <section class="card progress">
         <h2 id="progress-heading">Weekly progress</h2>
@@ -67,7 +68,12 @@
       </section>
     </aside>
     <section class="card planner">
-      <div class="planner-top">
+      <div class="planner-tabs" role="tablist" aria-label="Planner">
+        <button id="check-in-tab" type="button" role="tab" aria-selected="true" aria-controls="check-in">Weekly check-in</button>
+        <button id="calendar-tab" type="button" role="tab" aria-selected="false" aria-controls="calendar" tabindex="-1">Google Calendar</button>
+        <button id="friends-tab" type="button" role="tab" aria-selected="false" aria-controls="friends" tabindex="-1">Friends</button>
+      </div>
+      <div id="planner-controls" class="planner-top">
         <div><h2 id="planner-heading">Weekly check-in</h2><p id="week-label"></p></div>
         <div class="week-controls">
           <button id="previous" class="button outline arrow" aria-label="Previous week">‹</button>
@@ -75,7 +81,7 @@
           <button id="next" class="button outline arrow" aria-label="Next week">›</button>
         </div>
       </div>
-      <div class="planner-toolbar">
+      <div id="planner-toolbar" class="planner-toolbar">
       <div id="view-switch" class="view-switch" aria-label="Planner view">
         <button type="button" data-view="week" aria-pressed="true">Week</button>
         <button type="button" data-view="month" aria-pressed="false">Month</button>
@@ -83,9 +89,54 @@
       </div>
       <label class="jump-date">Jump to date <input id="jump-date" type="date"></label>
       </div>
-      <div class="grid-scroll"><table id="grid"></table></div>
-      <div id="overview" class="overview" hidden></div>
-      <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off scheduled dates. For flexible weekly goals, choose any day in the week.</p>
+      <div id="check-in" role="tabpanel" aria-labelledby="check-in-tab">
+        <div class="grid-scroll"><table id="grid"></table></div>
+        <div id="overview" class="overview" hidden></div>
+        <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off scheduled dates. For flexible weekly goals, choose any day in the week.</p>
+      </div>
+      <section id="calendar" role="tabpanel" aria-labelledby="calendar-tab" hidden>
+        <div class="calendar-actions">
+          <p id="calendar-status" role="status"></p>
+          <button id="calendar-connect" class="button outline" type="button" hidden>Connect Google Calendar</button>
+        </div>
+        <div id="calendar-sync" class="calendar-sync" hidden>
+          <label><input id="calendar-sync-toggle" type="checkbox" role="switch" aria-describedby="calendar-sync-status" disabled> Sync to Google Calendar</label>
+          <p id="calendar-sync-status" role="status"></p>
+        </div>
+        <div id="calendar-scroll" class="calendar-scroll" role="region" aria-label="Weekly calendar grid" tabindex="0" hidden>
+          <div id="calendar-grid" class="calendar-grid"></div>
+        </div>
+      </section>
+      <section id="friends" class="friends" role="tabpanel" aria-labelledby="friends-tab" hidden>
+        <div id="friend-invitation" class="friend-invitation" hidden>
+          <p id="friend-invitation-text"></p>
+          <button id="friend-join" class="button primary" type="button">Accept invite</button>
+        </div>
+        <p id="friends-status" role="status"></p>
+        <button id="friends-sign-in" class="button outline" type="button" hidden>Sign in</button>
+        <div class="friends-layout">
+          <aside class="friends-sidebar" aria-label="Friends and requests">
+            <h3>Friends</h3>
+            <ul id="friends-list" class="friends-list"></ul>
+            <section id="friend-incoming" hidden><h3>Friend requests</h3><ul class="friends-list"></ul></section>
+            <section id="friend-outgoing" hidden><h3>Sent requests</h3><ul class="friends-list"></ul></section>
+          </aside>
+          <div id="friend-resolutions" class="friend-resolutions">
+            <div class="friend-resolutions-header">
+              <h2 id="friend-resolutions-heading">Friend resolutions</h2>
+              <div class="friend-buttons">
+                <button id="friend-new-resolution" class="button primary" type="button" hidden>New friend resolution</button>
+                <button id="friend-share-resolutions" class="button outline" type="button" hidden>Manage sharing</button>
+              </div>
+            </div>
+            <p id="friend-resolutions-status" role="status">Choose a friend to see shared resolutions.</p>
+            <div id="friend-resolutions-lists" hidden>
+              <section><h3 id="friend-received-heading"></h3><ul id="friend-received" class="friends-list"></ul></section>
+              <section><h3 id="friend-given-heading"></h3><ul id="friend-given" class="friends-list"></ul></section>
+            </div>
+          </div>
+        </div>
+      </section>
     </section>
   </div>
   <p id="status" role="status"></p>
@@ -132,7 +183,9 @@
       <label><input type="radio" name="weekday" value="6"><span>Saturday</span></label>
       <label><input type="radio" name="weekday" value="0"><span>Sunday</span></label>
     </fieldset>
-    <div class="dialog-actions"><button id="delete" class="button danger" type="button" hidden>Delete</button><button class="button primary">Save resolution</button></div>
+    <fieldset id="goal-friend-choices" class="friend-share-choices" hidden disabled><legend>Share with</legend></fieldset>
+    <p id="goal-error" role="alert"></p>
+    <div class="dialog-actions"><button id="delete" class="button danger" type="button" hidden>Delete</button><button id="goal-submit" class="button primary" type="submit">Save resolution</button></div>
   </form>
 </dialog>
 <dialog id="account-dialog">
@@ -149,6 +202,41 @@
     </div>
     <p id="account-error" role="alert"></p>
     <div class="dialog-actions"><button id="switch-mode" type="button" class="button text-button">Create account</button><button id="account-submit" class="button primary">Sign in</button></div>
+  </form>
+</dialog>
+<dialog id="friend-dialog" aria-labelledby="friend-dialog-title">
+  <div class="dialog-heading"><h2 id="friend-dialog-title">Add friend</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <form id="friend-profile-form" class="friend-form">
+    <label>Your username<input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="friend-name-help"></label>
+    <p id="friend-name-help">Use 3–24 letters, numbers, or underscores.</p>
+    <button class="button outline" type="submit">Save username</button>
+  </form>
+  <div id="friend-dialog-actions" hidden>
+    <form id="friend-request-form" class="friend-form">
+      <label>Friend’s username<input name="username" required maxlength="25" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <button class="button primary" type="submit">Send request</button>
+    </form>
+    <div class="friend-form">
+      <button id="friend-make-link" class="button outline" type="button">Create invite link</button>
+      <div id="friend-link-actions" hidden>
+        <label>Invite link<input id="friend-link" type="url" readonly></label>
+        <div class="friend-buttons">
+          <button id="friend-share" class="button primary" type="button" hidden>Share invite</button>
+          <button id="friend-copy" class="button outline" type="button">Copy link</button>
+        </div>
+        <p>The link expires seven days after it’s created.</p>
+      </div>
+    </div>
+  </div>
+  <p id="friend-dialog-status" role="status"></p>
+</dialog>
+<dialog id="friend-resolutions-dialog" aria-labelledby="friend-share-heading">
+  <form id="friend-resolution-form">
+    <div class="dialog-heading"><h2 id="friend-share-heading">Manage shared resolutions</h2><button type="button" class="close" aria-label="Close">×</button></div>
+    <p id="friend-share-description"></p>
+    <fieldset id="friend-share-choices" class="friend-share-choices"><legend>Resolutions to share</legend></fieldset>
+    <p id="friend-share-error" role="alert"></p>
+    <div class="dialog-actions"><button class="button primary" type="submit">Save sharing</button></div>
   </form>
 </dialog>
 </body>

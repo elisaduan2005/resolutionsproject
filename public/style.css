@@ -45,6 +45,64 @@ p{color:var(--muted)}
 .dashboard{display:grid;grid-template-columns:244px minmax(0,1fr);gap:22px;align-items:start}
 .sidebar{display:grid;gap:18px}
 .card{background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 3px 12px #2024340b}
+.planner-tabs{display:flex;gap:8px;padding:0 16px;border-bottom:1px solid var(--line)}
+.planner-tabs button{background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:12px 8px;font-weight:700}
+.planner-tabs button[aria-selected=true]{border-color:var(--accent);color:var(--accent)}
+.friends{padding:16px 22px}
+.friends-view{grid-template-columns:minmax(0,1fr)}
+.friends-view > .sidebar{display:none}
+.friends-layout{display:grid;grid-template-columns:minmax(150px,230px) minmax(0,1fr);gap:22px}
+.friends-sidebar{padding-right:14px;border-right:1px solid var(--line);min-width:0}
+.friends-sidebar #friends-list li{padding:0;border:0}
+.friends-sidebar #friends-list button{width:100%;padding:8px;text-align:left;border:0;border-radius:7px;background:none;font-weight:700;overflow-wrap:anywhere}
+.friends-sidebar #friends-list button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.friends-sidebar #friends-list button:hover{background:var(--wash)}
+.friend-resolutions-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.friend-resolutions p,#friend-share-description{margin-top:5px;font-size:13px}
+.friend-share-choices{display:grid;gap:6px;margin:14px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-height:42vh;overflow:auto}
+.friend-share-choices label{margin:0;display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.friend-share-choices input{margin:0;width:auto;flex:none;accent-color:var(--accent)}
+.friend-resolution-detail{color:var(--muted);font-size:12px}
+@media(max-width:600px){
+  .friends-layout{grid-template-columns:minmax(0,1fr);gap:14px}
+  .friends-sidebar{padding:0 0 12px;border-right:0;border-bottom:1px solid var(--line)}
+}
+.friends section,.friends > button{margin-top:12px}
+.friends h3{font-size:14px;margin:0 0 4px}
+.friends-list{list-style:none;padding:0;margin:0}
+.friends-list li,.friend-invitation{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.friends-list li{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.friends-list li:last-child{border-bottom:0}
+.friend-invitation{background:var(--wash);border-radius:10px;padding:12px;margin-bottom:12px}
+.friend-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.friend-form{display:grid;justify-items:start;gap:8px;margin-bottom:16px}
+.friend-form label,#friend-link-actions{width:100%}
+.friend-form p,#friend-dialog-status,#friends-status{font-size:13px;color:var(--muted)}
+#friend-link-actions .friend-buttons,#friend-link-actions p{margin-top:8px}
+.calendar-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;padding:0 16px 12px}
+#calendar-status{margin-right:auto;color:var(--muted);font-size:13px}
+.calendar-sync{padding:0 16px 12px}
+.calendar-sync label{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700}
+.calendar-sync input{appearance:none;display:inline-grid;align-items:center;width:34px;height:19px;padding:2px;margin:0;border:1px solid var(--line);border-radius:99px;background:var(--wash);cursor:pointer}
+.calendar-sync input::before{content:"";width:13px;height:13px;border-radius:50%;background:var(--muted)}
+.calendar-sync input:checked{background:var(--accent);border-color:var(--accent)}
+.calendar-sync input:checked::before{justify-self:end;background:white}
+.calendar-sync input:disabled{opacity:.55;cursor:default}
+.calendar-sync p{margin-top:4px;color:var(--muted);font-size:13px}
+.calendar-scroll{overflow:auto;max-height:590px;border-top:1px solid var(--line);border-radius:0 0 17px 17px}
+.calendar-grid{--hour-height:48px;display:grid;grid-template-columns:60px repeat(7,minmax(92px,1fr));min-width:704px}
+.calendar-date,.calendar-gutter{position:sticky;top:0;z-index:3;height:34px;background:var(--wash);padding:8px 4px;text-align:center;color:var(--muted);font-size:12px}
+.calendar-date.today{color:var(--accent);font-weight:800}
+.calendar-all-day,.calendar-all-day-label{position:sticky;top:34px;z-index:2;background:white;border-bottom:1px solid var(--line);padding:4px;min-height:26px;max-height:100px;overflow:auto}
+.calendar-all-day-label,.calendar-hour{color:var(--muted);text-align:right;font-size:11px;padding-right:6px}
+.calendar-hours,.calendar-day{height:calc(24 * var(--hour-height))}
+.calendar-hour{height:var(--hour-height);padding-top:3px;background:var(--wash)}
+.calendar-day{position:relative;overflow:hidden;border-left:1px solid var(--line);background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px var(--hour-height))}
+.calendar-day.today{background-color:var(--wash)}
+.calendar-event{display:block;border-radius:5px;border-left:3px solid var(--tint-strong);background:var(--soft);color:var(--accent);padding:2px 4px;font-size:11px;line-height:1.2;overflow:hidden;overflow-wrap:anywhere}
+.calendar-all-day .calendar-event + .calendar-event{margin-top:3px}
+.calendar-day .calendar-event{position:absolute;min-height:16px}
+.calendar-event time{display:block}
 .progress,.categories{padding:20px}
 .flower{display:grid;justify-items:center;margin:8px auto 10px}
 .flower svg{width:140px;height:126px;overflow:visible}
@@ -142,6 +200,14 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .theme-picker label{display:flex;align-items:center;gap:7px;padding:6px 4px;border-radius:6px;font-size:13px;cursor:pointer}
 .theme-picker label:hover{background:var(--wash)}
 .theme-picker input{margin:0;accent-color:var(--accent)}
+@media(max-width:480px){
+  .top-inner{height:auto;min-height:60px;flex-wrap:wrap;gap:8px;padding-block:10px}
+  .header-actions{gap:6px}
+  .header-actions .button{font-size:13px;padding-inline:9px}
+  .theme-picker fieldset{left:0;right:auto}
+  .planner-tabs{padding-inline:8px;gap:0}
+  .planner-tabs button{font-size:13px}
+}
 .swatch{inline-size:16px;block-size:16px;border:1px solid #26283a25;border-radius:50%}
 .swatch.white{background:white}
 .swatch.pink{background:#f8d3e4}

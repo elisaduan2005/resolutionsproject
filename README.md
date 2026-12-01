@@ -2,6 +2,10 @@
 
 A local resolution tracker with email-and-password accounts, a weekly check-in grid, and a circular completion chart.
 
+## Live demo
+
+[Open Resolve](https://resolutionsproject.onrender.com)
+
 ## Run locally
 
 Use Node.js 22.13 or later. No dependency installation is required.
@@ -38,4 +42,38 @@ Google accounts and existing email/password accounts are kept separate. An email
 
 Use the **Week**, **Month**, and **Year** buttons to switch views. Click a month or week card to drill down. Charts count scheduled check-ins in the selected period. A flexible weekly check-in belongs to the first eligible date of the week until you check it off, then it belongs to the date you checked.
 
-The site starts in white. Open **Theme** in the header to choose a pastel palette. Your choice is saved in the current browser.
+Open **Theme** in the header to choose a pastel palette. Each account starts in white and restores its saved palette when you sign in, including on another device. Your guest palette is saved separately in the current browser.
+
+## Google Calendar
+
+In the same Google Cloud project used for Google sign-in, [enable the Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com). In Google Auth Platform under **Data Access**, add the `https://www.googleapis.com/auth/calendar.events.owned.readonly` scope. The connection uses the same OAuth client and callback URL as Google sign-in.
+
+Sign in to Resolve with either sign-in method, open the **Google Calendar** tab next to **Weekly check-in**, and click **Connect Google Calendar**. Choose the Google account whose primary calendar you want to see. The calendar shows up to 50 events for the selected Monday through Sunday, including all-day events and timed blocks. It checks for changes every minute while the tab is active and refreshes when you return. Each Resolve account has its own read-only connection.
+
+To send your schedule to Google Calendar, add `https://www.googleapis.com/auth/calendar.app.created` under **Data Access** in Google Auth Platform. In Resolve's **Google Calendar** tab, turn on **Sync to Google Calendar** and approve the Google prompt. Resolve creates a secondary **Resolve** calendar in the Google account you choose. While sync is on and the Resolve server is running, changes to your scheduled resolutions are sent automatically. Flexible weekly resolutions appear on the first eligible day of their week, and check-in completion is tracked in Resolve.
+
+Turn the switch off to pause updates. Events already sent to Google Calendar remain there. Incoming calendar events and outgoing sync have separate permissions.
+
+External Google OAuth apps in **Testing** issue Calendar refresh tokens that expire after seven days, at which point you can reconnect. For a public rollout, review [Google's Calendar authorization and verification requirements](https://developers.google.com/workspace/calendar/api/auth). Changing the OAuth client secret requires calendar users to reconnect.
+
+## Friends
+
+Sign in and open **Add friend** to choose a unique username. Send a request by username or create an invite link to share in a text message. A username request becomes a friendship when the other person accepts it. An invite link expires after seven days and lets a signed-in recipient accept directly. Open the **Friends** tab to see your friends and pending requests.
+
+In **Friends**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a resolution and save to stop sharing it with that friend. Your check-in history stays private.
+
+Use **New friend resolution** to create a resolution from the Friends tab. Choose the friends who should see it under **Share with**. The resolution also appears in your own tracker.
+
+Share invites from the same hosted Resolve site your friends use. Links from `localhost` work on your own device.
+
+## Render deployment
+
+Create a **Free Web Service** from the GitHub repository using the Node runtime and the `main` branch. Set the build command to `npm ci` and the start command to `npm start`. In the service’s **Environment** tab, set `HOST=0.0.0.0` and `COOKIE_SECURE=1`.
+
+To enable Google sign-in on the deployed app, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Render’s **Environment** tab. Set `GOOGLE_REDIRECT_URI` to `https://resolutionsproject.onrender.com/auth/google/callback` and register that same URL under **Authorized redirect URIs** for the matching OAuth client in Google Cloud. Use **Save and deploy**, then test **Continue with Google** from the live site.
+
+If you create a new Render service for a shorter URL, use the exact hostname Render assigns. Update the demo link above and the Google redirect URI in both Render and Google Cloud.
+
+Render’s free filesystem is temporary. Account data in SQLite can be lost when the service spins down, restarts, or redeploys. Guest check-ins stay in the same browser.
+
+[Render deployment guide](https://render.com/docs/your-first-deploy) · [Free tier limits](https://render.com/docs/free)

@@ -1,3 +1,6 @@
+import { addDays, dateKey, endDate, occurrenceKey, parseDate, weekFor } from './schedule.js';
+import { createFriendsUI } from './friends.js';
+
 const get = id => document.getElementById(id);
 const goalForm = get('goal-form');
 const accountForm = get('account-form');
@@ -23,13 +26,6 @@ const longWeekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const viewNames = { week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
 const durations = { week: 'Week', month: 'Month', quarter: 'Quarter', half: 'Half a year', year: 'Year', custom: 'Custom' };
-const dateKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
-const parseDate = key => new Date(key + 'T12:00:00');
-function addDays(date, count) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + count);
-  return next;
-}
 const today = new Date();
 const todayKey = dateKey(today);
 const thisMonday = addDays(today, -((today.getDay() + 6) % 7));
@@ -64,20 +60,24 @@ let tracker = guestTracker();
 let email = '';
 let offset = 0;
 let view = 'week';
+const calendarReturn = new URLSearchParams(location.search);
+let plannerTab = calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError') ? 'calendar' : 'check-in';
 let selectedMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
 let googleEnabled = false;
 let category = 'All resolutions';
 let editingId = '';
+let newFriendGoalId = '';
 let accountMode = 'login';
 let saveQueue = Promise.resolve();
 let authPending = false;
 
-async function api(path, data) {
-  const response = await fetch('/api/' + path, data === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-  });
+async function api(path, data, headers = {}) {
+  const options = data === undefined ? { headers } : {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  };
+  const response = await fetch('/api/' + path, options);
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
   return result;
 }
 
@@ -88,21 +88,11 @@ function save() {
     return;
   }
   const snapshot = structuredClone(tracker);
+  const account = accountHeader();
   saveQueue = saveQueue.then(async () => {
-    try { await api('tracker', snapshot); get('status').textContent = ''; }
+    try { await api('tracker', snapshot, account); get('status').textContent = ''; }
     catch (error) { get('status').textContent = error.message; }
   });
-}
-
-function endDate(goal) {
-  if (goal.duration === 'custom') return goal.end;
-  const start = parseDate(goal.start);
-  if (goal.duration === 'week') return dateKey(addDays(start, 6));
-  const months = { month: 1, quarter: 3, half: 6, year: 12 }[goal.duration];
-  const next = new Date(start.getFullYear(), start.getMonth() + months, 1, 12);
-  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
-  next.setDate(Math.min(start.getDate(), lastDay));
-  return dateKey(addDays(next, -1));
 }
 
 function element(tag, className, text) {
@@ -125,10 +115,6 @@ function icon(name) {
   return badge;
 }
 
-function weekFor(date) {
-  return addDays(date, -((date.getDay() + 6) % 7));
-}
-
 function monthStart(date, delta = 0) {
   return new Date(date.getFullYear(), date.getMonth() + delta, 1, 12);
 }
@@ -145,17 +131,6 @@ function repeatLabel(goal) {
     return 'Every ' + count + ' ' + (count === 1 ? goal.unit.slice(0, -1) : goal.unit);
   }
   return repeatLabels[repeat];
-}
-
-function occurrenceKey(goal, date, end) {
-  const key = dateKey(date);
-  if (key < goal.start || key > end) return null;
-  const repeat = goal.repeat || 'flex';
-  if (repeat === 'flex') return dateKey(weekFor(date));
-  if (repeat === 'weekly' && date.getDay() !== Number(goal.weekday)) return null;
-  const step = repeat === 'alternate' ? 2 : repeat === 'custom' ? Number(goal.interval) * (goal.unit === 'weeks' ? 7 : 1) : 1;
-  const daysSinceStart = (Date.parse(key) - Date.parse(goal.start)) / 86_400_000;
-  return daysSinceStart % step === 0 ? 'day:' + key : null;
 }
 
 function stats(start, end) {
@@ -229,6 +204,18 @@ function render() {
   const end = weekly ? days[6] : addDays(monthStart(start, view === 'month' ? 1 : 12), -1);
   get('week-label').textContent = weekly ? rangeFormat.format(monday) + ' – ' + weekFormat.format(days[6])
     : view === 'month' ? monthFormat.format(start) : start.getFullYear();
+  get('check-in').hidden = plannerTab !== 'check-in';
+  get('view-switch').hidden = plannerTab !== 'check-in';
+  get('planner-controls').hidden = get('planner-toolbar').hidden = plannerTab === 'friends';
+  get('planner-dashboard').classList.toggle('friends-view', plannerTab === 'friends');
+  get('planner-heading').hidden = weekly;
+  plannerTabs.forEach(tab => {
+    const selected = tab.getAttribute('aria-controls') === plannerTab;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  });
+  showCalendarWeek(plannerTab === 'calendar' ? monday : null);
+  friendsUI.show(plannerTab === 'friends', email);
   get('planner-heading').textContent = weekly ? 'Weekly check-in' : viewNames[view] + ' overview';
   get('progress-heading').textContent = viewNames[view] + ' progress';
   get('account').textContent = email ? 'My account' : 'Sign in';
@@ -243,7 +230,7 @@ function render() {
   get('grid').parentElement.hidden = !weekly;
   get('overview').hidden = weekly;
   get('planner-note').hidden = !weekly;
-  get('filters').closest('.categories').hidden = !weekly;
+  get('filters').closest('.categories').hidden = !weekly || plannerTab !== 'check-in';
   const { active, planned, done: completed } = stats(start, end);
   const percentage = planned ? Math.round(100 * completed / planned) : 0;
   get('percent').textContent = percentage + '%';
@@ -253,6 +240,7 @@ function render() {
   flower.style.setProperty('--bloom', planned ? 0.38 + 0.62 * growth : 0.38);
   flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
   get('progress-copy').textContent = planned ? `${completed} of ${planned} check-ins complete` : 'No check-ins in this period';
+  if (plannerTab !== 'check-in') return;
   if (!weekly) { renderOverview(start); return; }
   const filters = ['All resolutions', ...Object.keys(categories)];
   get('filters').replaceChildren(...filters.map(name => {
@@ -355,11 +343,25 @@ function syncRepeat() {
   goalForm.elements.interval.disabled = !custom;
 }
 
-function openGoal(goal) {
+function openGoal(goal, friends = [], selectedFriend) {
   goalForm.reset();
   goalForm.elements.title.setCustomValidity('');
   editingId = goal?.id || '';
-  get('goal-heading').textContent = goal ? 'Edit resolution' : 'New resolution';
+  newFriendGoalId = friends.length ? crypto.randomUUID() : '';
+  get('goal-heading').textContent = goal ? 'Edit resolution' : newFriendGoalId ? 'New friend resolution' : 'New resolution';
+  get('goal-error').textContent = '';
+  const choices = get('goal-friend-choices');
+  choices.hidden = choices.disabled = !newFriendGoalId;
+  choices.replaceChildren(choices.firstElementChild, ...friends.map(friend => {
+    const label = element('label');
+    const checkbox = element('input');
+    checkbox.type = 'checkbox';
+    checkbox.name = 'friend';
+    checkbox.value = friend.id;
+    checkbox.checked = friend.id === selectedFriend;
+    label.append(checkbox, element('span', '', '@' + friend.username));
+    return label;
+  }));
   goalForm.elements.title.value = goal?.title || '';
   goalForm.elements.category.value = goal?.category || (categories[category] ? category : 'Personal');
   const defaultStart = view !== 'week' ? dateKey(selectedMonth) : get('jump-date').value || todayKey;
@@ -376,6 +378,9 @@ function openGoal(goal) {
   get('goal-dialog').showModal();
 }
 get('add').onclick = () => openGoal();
+get('goal-dialog').addEventListener('cancel', event => {
+  if (get('goal-submit').disabled) event.preventDefault();
+});
 goalForm.addEventListener('change', event => {
   if (event.target.name === 'duration') syncEnd();
   if (event.target.name === 'repeat') syncRepeat();
@@ -387,21 +392,52 @@ goalForm.elements.start.onchange = () => {
   }
 };
 goalForm.elements.title.oninput = () => goalForm.elements.title.setCustomValidity('');
-goalForm.onsubmit = event => {
+goalForm.onsubmit = async event => {
   event.preventDefault();
-  const fields = Object.fromEntries(new FormData(goalForm));
+  const submit = get('goal-submit');
+  if (submit.disabled) return;
+  const form = new FormData(goalForm);
+  const recipients = form.getAll('friend').map(Number);
+  form.delete('friend');
+  const fields = Object.fromEntries(form);
   const title = fields.title.trim();
   if (!title) {
     goalForm.elements.title.setCustomValidity('Enter a resolution.');
     goalForm.reportValidity();
     return;
   }
-  const goal = { ...fields, title, id: editingId || crypto.randomUUID() };
+  const goal = { ...fields, title, id: editingId || newFriendGoalId || crypto.randomUUID() };
   if (goal.duration !== 'custom') delete goal.end;
   if (goal.repeat !== 'weekly') delete goal.weekday;
   if (goal.repeat !== 'custom') {
     delete goal.interval;
     delete goal.unit;
+  }
+  if (newFriendGoalId) {
+    const errorStatus = get('goal-error');
+    if (!recipients.length) {
+      errorStatus.textContent = 'Choose at least one friend to share with.';
+      return;
+    }
+    const close = goalForm.querySelector('.close');
+    close.disabled = submit.disabled = true;
+    errorStatus.textContent = '';
+    try {
+      const account = email;
+      const headers = accountHeader();
+      await saveQueue;
+      const result = await api('friends/new-resolution', { goal, recipients }, headers);
+      if (account !== email) return;
+      tracker = result.tracker;
+      get('goal-dialog').close();
+      render();
+      friendsUI.showNewResolution(recipients[0]);
+    } catch (error) {
+      errorStatus.textContent = error.message;
+    } finally {
+      close.disabled = submit.disabled = false;
+    }
+    return;
   }
   if (editingId) tracker.goals = tracker.goals.map(item => item.id === editingId ? goal : item);
   else tracker.goals.push(goal);
@@ -479,6 +515,8 @@ get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'regis
 function applySession(session) {
   email = session.email || '';
   tracker = session.tracker || guestTracker();
+  applyTheme(email ? session.theme : guestTheme);
+  resetCalendar();
   offset = 0;
   category = 'All resolutions';
   render();
@@ -505,35 +543,349 @@ accountForm.onsubmit = async event => {
   }
 };
 
+const calendarPanel = get('calendar');
+const friendsUI = createFriendsUI({
+  api, get, accountHeader,
+  openFriendResolution(friends, selected) { openGoal(undefined, friends, selected); },
+  openSignIn() {
+    get('friends-tab').click();
+    get('account').click();
+  },
+});
+if (friendsUI.hasInvite) plannerTab = 'friends';
+const plannerTabs = [get('check-in-tab'), get('calendar-tab'), get('friends-tab')];
+plannerTabs.forEach((tab, index) => {
+  tab.onclick = () => {
+    plannerTab = tab.getAttribute('aria-controls');
+    if (plannerTab === 'calendar' && view !== 'week') {
+      offset = weekOffset(dateKey(selectedMonth) === dateKey(monthStart(today)) ? today : selectedMonth);
+      view = 'week';
+    }
+    render();
+  };
+  tab.onkeydown = event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const last = plannerTabs.length - 1;
+    const adjacent = (index + (event.key === 'ArrowLeft' ? -1 : 1) + plannerTabs.length) % plannerTabs.length;
+    const next = plannerTabs[event.key === 'Home' ? 0 : event.key === 'End' ? last : adjacent];
+    next.click();
+    next.focus();
+  };
+});
+const calendarConnect = get('calendar-connect');
+const calendarStatus = get('calendar-status');
+const calendarGrid = get('calendar-grid');
+const calendarScroll = get('calendar-scroll');
+const calendarDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const calendarTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+let calendarWeek;
+let calendarMonday;
+let calendarRequest;
+let calendarPaused = false;
+let calendarError = calendarReturn.has('calendarError')
+  ? 'Google Calendar could not connect. Try connecting again.' : '';
+const syncSection = get('calendar-sync');
+const syncToggle = get('calendar-sync-toggle');
+const syncStatus = get('calendar-sync-status');
+let syncRequest;
+let syncState;
+let syncConsentError = calendarReturn.has('calendarSyncError');
+
+function accountHeader() {
+  return { 'X-Resolve-Account': encodeURIComponent(email) };
+}
+
+async function beginCalendarConsent(path, headers) {
+  const response = await fetch(path, { headers });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result.url;
+}
+
+function showSyncState(state) {
+  syncState = state;
+  syncToggle.checked = state.enabled;
+  syncToggle.disabled = false;
+  syncStatus.textContent = state.error || (syncConsentError ? 'Google did not grant sync access. Turn sync on to try again.'
+    : state.pending ? 'Syncing scheduled check-ins…'
+    : state.enabled ? 'Scheduled check-ins sync to your Resolve calendar.'
+    : state.authorized ? 'Sync is off. Events already in Google Calendar stay there.'
+    : 'Adds scheduled check-ins as all-day events on a separate Resolve calendar.');
+}
+
+async function refreshSync() {
+  if (syncSection.hidden || plannerTab !== 'calendar' || syncRequest || document.hidden) return;
+  const request = Symbol();
+  syncRequest = request;
+  try {
+    const result = await api('calendar/sync', undefined, accountHeader());
+    if (syncRequest === request) showSyncState(result);
+  } catch (error) {
+    if (syncRequest === request) syncStatus.textContent = error.message;
+  } finally {
+    if (syncRequest === request) syncRequest = undefined;
+  }
+}
+
+syncToggle.onchange = async () => {
+  const request = Symbol();
+  const headers = accountHeader();
+  syncRequest = request;
+  syncConsentError = false;
+  syncToggle.disabled = true;
+  try {
+    const result = await api('calendar/sync', { enabled: syncToggle.checked }, headers);
+    if (syncRequest !== request) return;
+    if (!result.needsConsent) { showSyncState(result); return; }
+    syncStatus.textContent = 'Opening Google to approve calendar sync…';
+    const url = await beginCalendarConsent('/auth/google/calendar/sync', headers);
+    if (syncRequest === request) location.assign(url);
+  } catch (error) {
+    if (syncRequest !== request) return;
+    showSyncState(syncState);
+    syncStatus.textContent = error.message;
+  } finally {
+    if (syncRequest === request) syncRequest = undefined;
+  }
+};
+
+function calendarBlock(event, start, end) {
+  const title = event.summary || 'Untitled event';
+  const block = element('div', 'calendar-event');
+  if (start) {
+    const time = element('time', '', calendarTime.format(start));
+    time.dateTime = start.toISOString();
+    block.append(time);
+  }
+  block.append(element('strong', '', title));
+  block.title = start ? `${title} · ${calendarTime.format(start)}–${calendarTime.format(end)}` : title;
+  return block;
+}
+
+function timedCalendarDay(column, date, events) {
+  const morning = new Date(date);
+  morning.setHours(0, 0, 0, 0);
+  const tomorrow = addDays(date, 1);
+  tomorrow.setHours(0, 0, 0, 0);
+  const minute = time => time.getHours() * 60 + time.getMinutes();
+  const entries = events.flatMap(event => {
+    const start = new Date(event.start?.dateTime);
+    if (Number.isNaN(start.getTime())) return [];
+    const suppliedEnd = new Date(event.end?.dateTime);
+    const end = suppliedEnd > start ? suppliedEnd : new Date(start.getTime() + 30 * 60_000);
+    if (start >= tomorrow || end <= morning) return [];
+    const top = start < morning ? 0 : minute(start);
+    const bottom = end >= tomorrow ? 1440 : minute(end);
+    return [{ event, start, end, top, bottom: Math.max(top + 20, bottom) }];
+  }).sort((a, b) => a.top - b.top || b.bottom - a.bottom);
+
+  let lanes = [];
+  let group = [];
+  function placeGroup() {
+    const width = 100 / lanes.length;
+    for (const entry of group) {
+      const block = calendarBlock(entry.event, entry.start, entry.end);
+      block.style.top = (entry.top / 14.4) + '%';
+      block.style.height = ((Math.min(entry.bottom, 1440) - entry.top) / 14.4) + '%';
+      block.style.left = `calc(${entry.lane * width}% + 2px)`;
+      block.style.width = `calc(${width}% - 4px)`;
+      column.append(block);
+    }
+  }
+  for (const entry of entries) {
+    if (group.length && lanes.every(end => end <= entry.top)) {
+      placeGroup();
+      lanes = [];
+      group = [];
+    }
+    const free = lanes.findIndex(end => end <= entry.top);
+    entry.lane = free === -1 ? lanes.length : free;
+    lanes[entry.lane] = entry.bottom;
+    group.push(entry);
+  }
+  if (group.length) placeGroup();
+}
+
+function drawCalendar(events) {
+  const days = Array.from({ length: 7 }, (_, index) => addDays(calendarMonday, index));
+  const headings = days.map(day => element('div', dateKey(day) === todayKey ? 'calendar-date today' : 'calendar-date', calendarDay.format(day)));
+  const allDay = days.map(day => {
+    const cell = element('div', 'calendar-all-day');
+    const key = dateKey(day);
+    for (const event of events) {
+      const start = event.start?.date;
+      const end = event.end?.date;
+      if (start && start <= key && (end ? key < end : key === start)) cell.append(calendarBlock(event));
+    }
+    return cell;
+  });
+  const hours = element('div', 'calendar-hours');
+  for (let hour = 0; hour < 24; hour++) {
+    const label = new Date(2026, 0, 1, hour);
+    hours.append(element('div', 'calendar-hour', calendarTime.format(label)));
+  }
+  const columns = days.map((day, index) => {
+    const column = element('section', dateKey(day) === todayKey ? 'calendar-day today' : 'calendar-day');
+    column.setAttribute('aria-label', headings[index].textContent);
+    timedCalendarDay(column, day, events);
+    return column;
+  });
+  calendarGrid.replaceChildren(element('div', 'calendar-gutter'), ...headings,
+    element('div', 'calendar-all-day-label', 'All day'), ...allDay, hours, ...columns);
+}
+
+function showCalendar({ connected, events = [], more, expired }) {
+  calendarConnect.hidden = connected;
+  calendarConnect.textContent = expired ? 'Reconnect Google Calendar' : 'Connect Google Calendar';
+  const reveal = connected && calendarScroll.hidden;
+  calendarScroll.hidden = !connected;
+  if (connected) {
+    drawCalendar(events);
+    if (reveal) calendarScroll.scrollTop = 8 * calendarGrid.querySelector('.calendar-hour').offsetHeight;
+  } else calendarGrid.replaceChildren();
+  if (connected) calendarError = '';
+  if (expired) calendarError = 'Calendar access expired. Reconnect to resume automatic refresh.';
+  calendarStatus.textContent = calendarError || (connected
+    ? more ? 'Showing the first 50 events.' : events.length ? '' : 'No events this week.'
+    : '');
+}
+
+async function refreshCalendar() {
+  if (!calendarWeek || calendarPanel.hidden || calendarRequest || calendarPaused || document.hidden) return;
+  const request = Symbol();
+  calendarRequest = request;
+  try {
+    const result = await api('calendar?' + calendarWeek, undefined, accountHeader());
+    if (calendarRequest === request) showCalendar(result);
+  } catch (error) {
+    if (calendarRequest !== request) return;
+    if (error.status === 401) {
+      calendarPaused = true;
+      showCalendar({ connected: false });
+      calendarConnect.hidden = true;
+    }
+    calendarStatus.textContent = error.message;
+  } finally {
+    if (calendarRequest === request) calendarRequest = undefined;
+  }
+}
+
+function resetCalendar() {
+  calendarWeek = undefined;
+  calendarRequest = undefined;
+  calendarPaused = false;
+  showCalendar({ connected: false });
+  calendarConnect.hidden = true;
+  syncRequest = undefined;
+  syncState = undefined;
+  syncToggle.checked = false;
+  syncToggle.disabled = true;
+  syncStatus.textContent = '';
+}
+
+function showCalendarWeek(monday) {
+  calendarPanel.hidden = !monday;
+  syncSection.hidden = !monday || !email || !googleEnabled;
+  if (!monday || !email || !googleEnabled) {
+    calendarWeek = undefined;
+    calendarRequest = undefined;
+    if (monday) {
+      calendarConnect.hidden = true;
+      calendarStatus.textContent = email ? 'Google Calendar is unavailable on this server.' : 'Sign in to connect Google Calendar.';
+    }
+    return;
+  }
+  const start = new Date(monday);
+  start.setHours(0, 0, 0, 0);
+  const end = addDays(monday, 7);
+  end.setHours(0, 0, 0, 0);
+  const week = new URLSearchParams({ start: start.toISOString(), end: end.toISOString() }).toString();
+  if (calendarWeek === week) return;
+  calendarWeek = week;
+  calendarMonday = monday;
+  calendarRequest = undefined;
+  calendarGrid.replaceChildren();
+  calendarScroll.hidden = true;
+  calendarStatus.textContent = calendarError || 'Loading calendar…';
+  refreshCalendar();
+  refreshSync();
+}
+
+calendarConnect.onclick = async () => {
+  calendarConnect.disabled = true;
+  try {
+    location.assign(await beginCalendarConsent('/auth/google/calendar', accountHeader()));
+  } catch (error) {
+    calendarStatus.textContent = error.message;
+    calendarConnect.disabled = false;
+  }
+};
+setInterval(refreshCalendar, 60_000);
+document.addEventListener('visibilitychange', refreshCalendar);
+setInterval(refreshSync, 60_000);
+setInterval(() => { if (syncState?.pending) refreshSync(); }, 5_000);
+document.addEventListener('visibilitychange', refreshSync);
+
 const themeOptions = [...get('themes').querySelectorAll('input')];
 const themeKey = 'resolve-theme';
-let savedTheme;
-try { savedTheme = localStorage.getItem(themeKey); } catch {}
-const defaultTheme = themeOptions.find(option => option.value === savedTheme) || themeOptions[0];
+let guestTheme;
+try { guestTheme = localStorage.getItem(themeKey); } catch {}
 function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
+  const option = themeOptions.find(option => option.value === theme) || themeOptions[0];
+  option.checked = true;
+  document.documentElement.dataset.theme = option.value;
   const page = getComputedStyle(document.documentElement).getPropertyValue('--page').trim();
   document.querySelector('meta[name="theme-color"]').content = page;
 }
-defaultTheme.checked = true;
-applyTheme(defaultTheme.value);
-get('themes').onchange = event => {
-  applyTheme(event.target.value);
-  try { localStorage.setItem(themeKey, event.target.value); } catch {}
+const themePicker = get('themes');
+themePicker.onchange = event => {
+  const theme = event.target.value;
+  const previousTheme = document.documentElement.dataset.theme;
+  applyTheme(theme);
+  if (!email) {
+    guestTheme = theme;
+    try { localStorage.setItem(themeKey, theme); } catch {}
+    return;
+  }
+  const accountEmail = email;
+  themePicker.disabled = true;
+  saveQueue = saveQueue.then(async () => {
+    try {
+      await api('theme', { email: accountEmail, theme });
+      get('status').textContent = '';
+    } catch (error) {
+      applyTheme(previousTheme);
+      get('status').textContent = error.message;
+    } finally {
+      themePicker.disabled = false;
+    }
+  });
 };
 
 render();
+themePicker.disabled = true;
 get('account').disabled = true;
-api('session').then(session => { googleEnabled = Boolean(session.googleEnabled); if (session.email) applySession(session); })
-  .catch(error => { get('status').textContent = error.message; })
+get('add-friend').disabled = true;
+api('session').then(session => {
+  googleEnabled = Boolean(session.googleEnabled);
+  if (session.email) applySession(session);
+  else applyTheme(guestTheme);
+})
+  .catch(error => { applyTheme(guestTheme); get('status').textContent = error.message; })
   .finally(() => {
+    themePicker.disabled = false;
     get('account').disabled = false;
+    get('add-friend').disabled = false;
     const googleError = new URLSearchParams(location.search).get('googleError');
     if (googleError) {
       get('account').click();
       get('account-error').textContent = googleError === 'existing'
         ? 'This email already has a password account. Sign in with your email and password.'
         : 'Google sign-in could not be completed. Try again or use your email and password.';
+      history.replaceState(null, '', '/');
+    }
+    if (calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError')) {
       history.replaceState(null, '', '/');
     }
   });
