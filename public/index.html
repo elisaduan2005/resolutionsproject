@@ -189,12 +189,13 @@
   </form>
 </dialog>
 <dialog id="account-dialog">
-  <form id="account-form">
+  <form id="account-form" action="/api/login" method="post">
     <div class="dialog-heading"><h2 id="account-heading">Sign in</h2><button type="button" class="close" aria-label="Close">×</button></div>
+    <p id="account-invite-note" hidden>You’ve been invited to Resolve. Create an account or sign in to accept.</p>
     <p id="account-email" hidden></p>
     <div id="credentials">
       <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
-      <label>Password<input name="password" type="password" minlength="8" maxlength="128" required></label>
+      <label>Resolve password<input name="password" type="password" minlength="8" maxlength="128" required></label>
     </div>
     <div id="google-signup" class="google-signup" hidden>
       <a class="button outline google-button" href="/auth/google"><span aria-hidden="true">G</span> Continue with Google</a>
@@ -219,16 +220,26 @@
     <div class="friend-form">
       <button id="friend-make-link" class="button outline" type="button">Create invite link</button>
       <div id="friend-link-actions" hidden>
-        <label>Invite link<input id="friend-link" type="url" readonly></label>
+        <label>Invite message<textarea id="friend-link" rows="6" readonly></textarea></label>
         <div class="friend-buttons">
           <button id="friend-share" class="button primary" type="button" hidden>Share invite</button>
-          <button id="friend-copy" class="button outline" type="button">Copy link</button>
+          <button id="friend-copy" class="button outline" type="button">Copy invite</button>
         </div>
         <p>The link expires seven days after it’s created.</p>
       </div>
     </div>
   </div>
   <p id="friend-dialog-status" role="status"></p>
+</dialog>
+<dialog id="join-invite-dialog" aria-labelledby="join-invite-heading">
+  <form id="join-invite-form">
+    <div class="dialog-heading"><h2 id="join-invite-heading">Join your friend on Resolve</h2><button type="button" class="close" aria-label="Close">×</button></div>
+    <p id="join-invite-description"></p>
+    <label id="join-invite-username">Choose a username<input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="join-invite-help"></label>
+    <p id="join-invite-help">Use 3–24 letters, numbers, or underscores.</p>
+    <p id="join-invite-error" role="alert"></p>
+    <div class="dialog-actions"><button class="button primary" type="submit">Accept invite</button></div>
+  </form>
 </dialog>
 <dialog id="friend-resolutions-dialog" aria-labelledby="friend-share-heading">
   <form id="friend-resolution-form">

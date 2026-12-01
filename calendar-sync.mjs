@@ -127,7 +127,7 @@ export function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken,
         throw new Error('Token exchange failed');
       }
       const google = (url, method = 'GET', body) => fetch(url, {
-        method, signal: AbortSignal.timeout(10_000),
+        method, redirect: 'error', signal: AbortSignal.timeout(10_000),
         headers: { Authorization: 'Bearer ' + grant.access_token, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
       });

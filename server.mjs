@@ -1,11 +1,28 @@
 import { createServer } from 'node:http';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
 import { calendarSyncScopes, createCalendarSync } from './calendar-sync.mjs';
 import { createFriends } from './friends.mjs';
+import { browserHeaders, clientAddress, createRateLimiter, hexCookie, oauthRedirect, sameOriginRequest } from './security.mjs';
+
+const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI } = process.env;
+const onRender = process.env.RENDER === 'true';
+const googleEnabled = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+const requireHttps = onRender || process.env.COOKIE_SECURE === '1';
+const googleRedirect = googleEnabled
+  ? oauthRedirect(GOOGLE_REDIRECT_URI || 'http://localhost:3000/auth/google/callback', requireHttps).href
+  : '';
+const secure = requireHttps || googleRedirect.startsWith('https:');
+const securityHeaders = browserHeaders(secure);
+const authAttempts = createRateLimiter(15 * 60_000);
+const identities = createRateLimiter(15 * 60_000);
+const derivePassword = promisify(scrypt);
+const dummySalt = randomBytes(16).toString('hex');
+let passwordJobs = 0;
 
 const dataDir = process.env.DATA_DIR || fileURLToPath(new URL('./data/', import.meta.url));
 mkdirSync(dataDir, { recursive: true });
@@ -14,7 +31,7 @@ db.exec(`
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, email TEXT UNIQUE, salt TEXT, password TEXT, tracker TEXT DEFAULT '{"goals":[],"checks":{}}', theme TEXT NOT NULL DEFAULT 'white');
   CREATE TABLE IF NOT EXISTS google_accounts (subject TEXT PRIMARY KEY, account INTEGER UNIQUE REFERENCES accounts(id));
-  CREATE TABLE IF NOT EXISTS google_flows (state TEXT PRIMARY KEY, verifier TEXT, expires INTEGER);
+  CREATE TABLE IF NOT EXISTS google_flows (state TEXT PRIMARY KEY, verifier TEXT, expires INTEGER, session TEXT);
   CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account INTEGER REFERENCES accounts(id), expires INTEGER);
   CREATE TABLE IF NOT EXISTS calendar_flows (state TEXT PRIMARY KEY, verifier TEXT, expires INTEGER, session TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT 'read');
   CREATE TABLE IF NOT EXISTS calendar_connections (account INTEGER PRIMARY KEY REFERENCES accounts(id), credential TEXT NOT NULL);
@@ -26,6 +43,9 @@ if (!db.prepare('PRAGMA table_info(accounts)').all().some(column => column.name 
 if (!db.prepare('PRAGMA table_info(calendar_flows)').all().some(column => column.name === 'purpose')) {
   db.exec("ALTER TABLE calendar_flows ADD COLUMN purpose TEXT NOT NULL DEFAULT 'read'");
 }
+if (!db.prepare('PRAGMA table_info(google_flows)').all().some(column => column.name === 'session')) {
+  db.exec('ALTER TABLE google_flows ADD COLUMN session TEXT');
+}
 
 const friends = createFriends(db);
 const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'share', 'new-resolution']);
@@ -34,17 +54,19 @@ const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const accountSession = account => ({ email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
 const hash = value => createHash('sha256').update(value).digest('hex');
 const lifetime = 60 * 60 * 24 * 30;
-const sessionCookie = (token, age) => `resolve_session=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${process.env.COOKIE_SECURE === '1' ? '; Secure' : ''}`;
+const cookiePrefix = secure ? '__Host-' : '';
+const secureAttribute = secure ? '; Secure' : '';
+const sessionCookieName = cookiePrefix + 'resolve_session';
+const sessionCookie = (token, age) => `${sessionCookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${secureAttribute}`;
+const oauthPurposes = ['login', 'read', 'sync'];
+const oauthCookieName = purpose => cookiePrefix + 'resolve_oauth_' + purpose;
+const googleCookie = (purpose, state, age) => `${oauthCookieName(purpose)}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secureAttribute}`;
 const json = (res, status, data, headers = {}) => {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
+  res.writeHead(status, { ...securityHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(data));
 };
 
-const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI } = process.env;
-const googleRedirect = GOOGLE_REDIRECT_URI || 'http://localhost:3000/auth/google/callback';
-const googleEnabled = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
-const secure = process.env.COOKIE_SECURE === '1' ? '; Secure' : '';
-const googleCookie = (state, age) => `resolve_google=${state}; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age=${age}${secure}`;
+const limited = (res, seconds) => json(res, 429, { error: 'Too many sign-in attempts. Try again later.' }, { 'Retry-After': String(seconds) });
 const calendarScope = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
 const calendarKey = googleEnabled ? scryptSync(GOOGLE_CLIENT_SECRET, 'resolve-calendar-credentials', 32) : null;
 
@@ -64,7 +86,7 @@ function openCalendarToken(credential) {
 
 function exchangeGoogleToken(parameters) {
   return fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST', signal: AbortSignal.timeout(10_000),
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
     body: new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, client_secret: GOOGLE_CLIENT_SECRET, ...parameters }),
   });
 }
@@ -73,27 +95,38 @@ const calendarSync = createCalendarSync(db, { exchangeGoogleToken, openCalendarT
 const activeAccount = token => db.prepare('SELECT account FROM sessions WHERE token = ? AND expires > ?').get(token, Date.now())?.account;
 const matchesAccount = (req, account) => account && encodeURIComponent(account.email) === req.headers['x-resolve-account'];
 
-function startSession(user, previousToken) {
+function startSession(user, previousSession) {
   const token = randomBytes(32).toString('hex');
-  db.prepare('DELETE FROM sessions WHERE expires <= ? OR token = ?').run(Date.now(), previousToken ? hash(previousToken) : '');
+  db.prepare('DELETE FROM sessions WHERE expires <= ? OR token = ?').run(Date.now(), previousSession || '');
   db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime * 1000);
   return sessionCookie(token, lifetime);
 }
 
+function clearOAuthFlows(req) {
+  for (const purpose of oauthPurposes) {
+    const state = hexCookie(req, oauthCookieName(purpose));
+    if (!state) continue;
+    if (purpose === 'login') db.prepare('DELETE FROM google_flows WHERE state = ?').run(hash(state));
+    else db.prepare('DELETE FROM calendar_flows WHERE state = ? AND purpose = ?').run(hash(state), purpose);
+  }
+  return oauthPurposes.map(purpose => googleCookie(purpose, '', 0));
+}
+
 function redirect(res, location, cookies = []) {
-  res.writeHead(303, { Location: location, 'Set-Cookie': cookies, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  res.writeHead(303, { ...securityHeaders, Location: location, 'Set-Cookie': cookies, 'Cache-Control': 'no-store' });
   res.end();
 }
 
 async function googleAuth(req, res, url, previousToken) {
-  const cleared = googleCookie('', 0);
-  const failure = () => redirect(res, '/?googleError=1', [cleared]);
-  if (!googleEnabled) return failure();
+  if (!googleEnabled) return redirect(res, '/?googleError=1');
+  const session = previousToken && hash(previousToken);
   if (url.pathname !== '/auth/google/callback') {
+    if (!sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Google sign-in from Resolve.' });
+    const retry = authAttempts.consume('oauth:' + clientAddress(req, onRender), 60);
+    if (retry) return limited(res, retry);
     const publishing = url.pathname === '/auth/google/calendar/sync';
     const connectingCalendar = publishing || url.pathname === '/auth/google/calendar';
-    const purpose = publishing ? 'sync' : 'read';
-    const session = previousToken && hash(previousToken);
+    const purpose = publishing ? 'sync' : connectingCalendar ? 'read' : 'login';
     if (connectingCalendar) {
       const account = session && db.prepare('SELECT email FROM accounts WHERE id = ?').get(activeAccount(session) ?? null);
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in again to connect your calendar.' });
@@ -106,7 +139,10 @@ async function googleAuth(req, res, url, previousToken) {
       db.prepare('INSERT INTO calendar_flows (state, verifier, expires, session, purpose) VALUES (?, ?, ?, ?, ?)')
         .run(hash(state), verifier, Date.now() + 600_000, session, purpose);
     } else {
-      db.prepare('INSERT INTO google_flows VALUES (?, ?, ?)').run(hash(state), verifier, Date.now() + 600_000);
+      const replaced = hexCookie(req, oauthCookieName('login'));
+      if (replaced) db.prepare('DELETE FROM google_flows WHERE state = ?').run(hash(replaced));
+      db.prepare('INSERT INTO google_flows (state, verifier, expires, session) VALUES (?, ?, ?, ?)')
+        .run(hash(state), verifier, Date.now() + 600_000, session && activeAccount(session) ? session : null);
     }
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authorize.search = new URLSearchParams({
@@ -117,30 +153,47 @@ async function googleAuth(req, res, url, previousToken) {
     });
     if (connectingCalendar) {
       authorize.searchParams.set('access_type', 'offline');
-      return json(res, 200, { url: authorize.href }, { 'Set-Cookie': googleCookie(state, 600) });
+      return json(res, 200, { url: authorize.href }, { 'Set-Cookie': googleCookie(purpose, state, 600) });
     }
-    return redirect(res, authorize.href, [googleCookie(state, 600)]);
+    return redirect(res, authorize.href, [googleCookie(purpose, state, 600)]);
   }
-  const state = /(?:^|;\s*)resolve_google=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-  if (!state || state !== url.searchParams.get('state')) return failure();
-  const calendarFlow = db.prepare('SELECT * FROM calendar_flows WHERE state = ?').get(hash(state));
-  if (calendarFlow) return connectCalendar(res, url, calendarFlow, previousToken, cleared);
-  const flow = db.prepare('DELETE FROM google_flows WHERE state = ? RETURNING verifier, expires').get(hash(state));
-  const code = url.searchParams.get('code');
-  if (!flow || flow.expires <= Date.now() || !code) return failure();
+  const [state, ...duplicateStates] = url.searchParams.getAll('state');
+  const purpose = state && !duplicateStates.length && oauthPurposes.find(value => hexCookie(req, oauthCookieName(value)) === state);
+  if (!purpose) return redirect(res, '/?googleError=1');
+  const cleared = googleCookie(purpose, '', 0);
+  const failure = () => redirect(res, '/?googleError=1', [cleared]);
+  const [code, ...duplicateCodes] = url.searchParams.getAll('code');
+  const issuer = url.searchParams.get('iss');
+  const authorizationCode = !duplicateCodes.length && code?.length <= 4096 && !url.searchParams.has('error') &&
+    (!issuer || issuer === 'https://accounts.google.com') ? code : undefined;
+  if (purpose !== 'login') {
+    const flow = db.prepare('SELECT * FROM calendar_flows WHERE state = ? AND purpose = ?').get(hash(state), purpose);
+    if (!flow) return redirect(res, purpose === 'sync' ? '/?calendarSyncError=1' : '/?calendarError=1', [cleared]);
+    return connectCalendar(res, authorizationCode, flow, previousToken, cleared);
+  }
+  const key = hash(state);
+  const flow = db.prepare('SELECT verifier, expires, session FROM google_flows WHERE state = ?').get(key);
+  if (!flow || flow.expires <= Date.now() || !authorizationCode ||
+      (flow.session && !activeAccount(flow.session)) ||
+      (session && activeAccount(session) && session !== flow.session)) {
+    db.prepare('DELETE FROM google_flows WHERE state = ?').run(key);
+    return failure();
+  }
   try {
     const tokenReply = await exchangeGoogleToken({
-      code, redirect_uri: googleRedirect, grant_type: 'authorization_code', code_verifier: flow.verifier,
+      code: authorizationCode, redirect_uri: googleRedirect, grant_type: 'authorization_code', code_verifier: flow.verifier,
     });
     if (!tokenReply.ok) return failure();
     const { access_token: accessToken } = await tokenReply.json();
     if (typeof accessToken !== 'string' || !accessToken) return failure();
     const profileReply = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-      headers: { Authorization: 'Bearer ' + accessToken }, signal: AbortSignal.timeout(10_000),
+      headers: { Authorization: 'Bearer ' + accessToken }, redirect: 'error', signal: AbortSignal.timeout(10_000),
     });
     if (!profileReply.ok) return failure();
     const profile = await profileReply.json();
     if (profile.email_verified !== true || typeof profile.email !== 'string' || typeof profile.sub !== 'string') return failure();
+    if (flow.expires <= Date.now() || (flow.session && !activeAccount(flow.session)) ||
+        !db.prepare('DELETE FROM google_flows WHERE state = ?').run(key).changes) return failure();
     const email = profile.email.toLowerCase();
     let user = db.prepare('SELECT accounts.* FROM google_accounts JOIN accounts ON accounts.id = google_accounts.account WHERE subject = ?').get(profile.sub);
     if (!user) {
@@ -157,19 +210,20 @@ async function googleAuth(req, res, url, previousToken) {
         throw error;
       }
     }
-    return redirect(res, '/', [cleared, startSession(user, previousToken)]);
+    return redirect(res, '/', [...clearOAuthFlows(req), startSession(user, flow.session)]);
   } catch {
     return failure();
+  } finally {
+    db.prepare('DELETE FROM google_flows WHERE state = ?').run(key);
   }
 }
 
-async function connectCalendar(res, url, flow, previousToken, cleared) {
+async function connectCalendar(res, code, flow, previousToken, cleared) {
   const publishing = flow.purpose === 'sync';
   const failure = () => redirect(res, publishing ? '/?calendarSyncError=1' : '/?calendarError=1', [cleared]);
-  const code = url.searchParams.get('code');
-  if (!code || flow.expires <= Date.now() || !activeAccount(flow.session) ||
-      (previousToken && hash(previousToken) !== flow.session)) return failure();
   try {
+    if (!code || flow.expires <= Date.now() || !activeAccount(flow.session) ||
+        (previousToken && hash(previousToken) !== flow.session)) return failure();
     const reply = await exchangeGoogleToken({
       code, redirect_uri: googleRedirect, grant_type: 'authorization_code', code_verifier: flow.verifier,
     });
@@ -181,14 +235,14 @@ async function connectCalendar(res, url, flow, previousToken, cleared) {
     if (publishing) {
       if (!accessToken) return failure();
       const profile = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-        headers: { Authorization: 'Bearer ' + accessToken }, signal: AbortSignal.timeout(10_000),
+        headers: { Authorization: 'Bearer ' + accessToken }, redirect: 'error', signal: AbortSignal.timeout(10_000),
       });
       if (!profile.ok) return failure();
       ({ sub: subject } = await profile.json());
       if (typeof subject !== 'string' || !subject) return failure();
     }
     const account = activeAccount(flow.session);
-    if (!account) return failure();
+    if (!account || flow.expires <= Date.now()) return failure();
     if (!db.prepare('DELETE FROM calendar_flows WHERE state = ?').run(flow.state).changes) return failure();
     if (publishing) calendarSync.configure(account, subject, token);
     else {
@@ -198,6 +252,8 @@ async function connectCalendar(res, url, flow, previousToken, cleared) {
     return redirect(res, '/?calendar=1', [cleared]);
   } catch {
     return failure();
+  } finally {
+    db.prepare('DELETE FROM calendar_flows WHERE state = ?').run(flow.state);
   }
 }
 
@@ -230,7 +286,7 @@ async function calendarEvents(res, account, session, timeMin, timeMax) {
     let page;
     do {
       if (page) url.searchParams.set('pageToken', page);
-      const result = await fetch(url, { headers: { Authorization: 'Bearer ' + grant.access_token }, signal });
+      const result = await fetch(url, { headers: { Authorization: 'Bearer ' + grant.access_token }, redirect: 'error', signal });
       if (!result.ok) return unavailable();
       const { items = [], nextPageToken } = await result.json();
       events.push(...items);
@@ -246,14 +302,17 @@ async function calendarEvents(res, account, session, timeMin, timeMax) {
 }
 
 createServer(async (req, res) => {
+  if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.split('?')[0].includes('\\')) {
+    return json(res, 400, { error: 'Invalid request path.' });
+  }
   const path = req.url.split('?')[0];
   const asset = assets.get(path);
   if (req.method === 'GET' && asset) {
-    res.writeHead(200, { 'Content-Type': asset[1] + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+    res.writeHead(200, { ...securityHeaders, 'Content-Type': asset[1] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
     return res.end(readFileSync(new URL('./public/' + asset[0], import.meta.url)));
   }
   try {
-    const token = /(?:^|;\s*)resolve_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+    const token = hexCookie(req, sessionCookieName);
     if (req.method === 'GET' && ['/auth/google', '/auth/google/callback', '/auth/google/calendar', '/auth/google/calendar/sync'].includes(path)) {
       return await googleAuth(req, res, new URL(req.url, 'http://localhost'), token);
     }
@@ -293,7 +352,10 @@ createServer(async (req, res) => {
         !['/api/register', '/api/login', '/api/logout', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
       return json(res, 404, { error: 'Page not found.' });
     }
-    if (req.headers['content-type']?.split(';')[0] !== 'application/json' || req.headers['sec-fetch-site'] === 'cross-site') return json(res, 415, { error: 'Expected a JSON request.' });
+    if (!sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Resolve to make this change.' });
+    if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
+      return json(res, 415, { error: 'Expected a JSON request.' });
+    }
     let body = '';
     for await (const chunk of req) {
       body += chunk;
@@ -331,10 +393,12 @@ createServer(async (req, res) => {
     }
     if (path === '/api/logout') {
       if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(hash(token));
-      return json(res, 200, {}, { 'Set-Cookie': sessionCookie('', 0) });
+      return json(res, 200, {}, { 'Set-Cookie': [sessionCookie('', 0), ...clearOAuthFlows(req)] });
     }
     if (path === '/api/theme') {
-      if (!account || account.email !== data.email) return json(res, 401, { error: 'Sign in to this account again to save its theme.' });
+      if (!account || account.email !== data.email || activeAccount(hash(token)) !== account.id) {
+        return json(res, 401, { error: 'Sign in to this account again to save its theme.' });
+      }
       if (!themes.has(data.theme)) return json(res, 400, { error: 'Invalid theme.' });
       db.prepare('UPDATE accounts SET theme = ? WHERE id = ?').run(data.theme, account.id);
       return json(res, 200, {});
@@ -354,17 +418,32 @@ createServer(async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || typeof password !== 'string' || password.length < 8 || password.length > 128) {
       return json(res, 400, { error: 'Enter a valid email and a password with 8–128 characters.' });
     }
-    let user = db.prepare('SELECT * FROM accounts WHERE email = ?').get(email);
-    if (path === '/api/register') {
-      if (user) return json(res, 409, { error: 'An account with this email already exists.' });
-      const salt = randomBytes(16).toString('hex');
-      db.prepare('INSERT INTO accounts (email, salt, password) VALUES (?, ?, ?)').run(email, salt, scryptSync(password, salt, 64).toString('hex'));
-      user = db.prepare('SELECT * FROM accounts WHERE email = ?').get(email);
+    if (passwordJobs >= 8) return limited(res, 1);
+    const register = path === '/api/register';
+    const retry = authAttempts.consume(path + ':' + clientAddress(req, onRender), register ? 20 : 60) ||
+      (!register && identities.consume(hash(email), 10));
+    if (retry) return limited(res, retry);
+    const accountByEmail = db.prepare('SELECT * FROM accounts WHERE email = ?');
+    let user = accountByEmail.get(email);
+    if (register && user) return json(res, 409, { error: 'An account with this email already exists.' });
+    const salt = register ? randomBytes(16).toString('hex') : user?.salt || dummySalt;
+    passwordJobs++;
+    let digest;
+    try { digest = await derivePassword(password, salt, 64); }
+    finally { passwordJobs--; }
+    if (register) {
+      const created = db.prepare('INSERT INTO accounts (email, salt, password) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING')
+        .run(email, salt, digest.toString('hex'));
+      if (!created.changes) return json(res, 409, { error: 'An account with this email already exists.' });
+      user = accountByEmail.get(email);
     } else {
-      const digest = scryptSync(password, user?.salt || 'missing-account', 64);
-      if (!user?.password || !timingSafeEqual(digest, Buffer.from(user.password, 'hex'))) return json(res, 401, { error: 'Email or password is incorrect.' });
+      const expected = Buffer.from(user?.password || '', 'hex');
+      if (expected.length !== digest.length || !timingSafeEqual(digest, expected)) {
+        return json(res, 401, { error: 'Email or password is incorrect.' });
+      }
+      identities.clear(hash(email));
     }
-    return json(res, 200, accountSession(user), { 'Set-Cookie': startSession(user, token) });
+    return json(res, 200, accountSession(user), { 'Set-Cookie': [startSession(user, token && hash(token)), ...clearOAuthFlows(req)] });
   } catch (error) {
     console.error(error);
     return json(res, 500, { error: 'Something went wrong. Please try again.' });

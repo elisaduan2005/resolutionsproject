@@ -1,5 +1,7 @@
 import { parseDate } from './schedule.js';
 
+const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
+
 export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution }) {
   const storageKey = 'resolve-friend-invite';
   const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
@@ -17,6 +19,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   const dialogStatus = get('friend-dialog-status');
   const link = get('friend-link');
   const join = get('friend-join');
+  const inviteDialog = get('join-invite-dialog');
+  const inviteForm = get('join-invite-form');
   const shareDialog = get('friend-resolutions-dialog');
   const shareForm = get('friend-resolution-form');
   const manageSharing = get('friend-share-resolutions');
@@ -26,7 +30,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   let state;
   let epoch = 0;
   let refreshId = 0;
-  let chooseForInvite = false;
+  let shareUrl = '';
   let usernameEdited = false;
   let selectedFriend;
   let shared;
@@ -198,8 +202,10 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       refreshId++;
       state = undefined;
       dialog.close();
+      inviteDialog.close();
       shareDialog.close();
       link.value = '';
+      shareUrl = '';
       get('friend-link-actions').hidden = true;
       requestForm.reset();
       profileForm.reset();
@@ -213,9 +219,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     if (opening) void refresh();
   }
 
-  function open(fromInvite = false) {
+  function open() {
     if (!email) { openSignIn(); return; }
-    chooseForInvite = fromInvite;
     usernameEdited = false;
     dialogStatus.textContent = '';
     draw();
@@ -274,10 +279,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       usernameEdited = false;
       await refresh();
       if (current !== epoch) return;
-      if (chooseForInvite) {
-        dialog.close();
-        join.focus();
-      } else dialogStatus.textContent = 'Saved as @' + result.username + '.';
+      dialogStatus.textContent = 'Saved as @' + result.username + '.';
     });
   };
 
@@ -293,15 +295,50 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     });
   };
 
-  join.onclick = () => {
-    if (!state?.username) { open(true); return; }
-    void perform(join, panelStatus, async current => {
+  function clearInvite() {
+    invite = '';
+    try { sessionStorage.removeItem(storageKey); } catch {}
+  }
+
+  async function promptInvite() {
+    if (!invite || !email) return;
+    const current = epoch;
+    await refresh();
+    if (current !== epoch || !invite || inviteDialog.open || !state?.invite) return;
+    if (state.invite.own || state.invite.unavailable) {
+      if (state.invite.unavailable) get('status').textContent = 'This invite link has expired or is invalid.';
+      clearInvite();
+      state.invite = undefined;
+      draw();
+      return;
+    }
+    inviteForm.reset();
+    inviteForm.elements.username.disabled = Boolean(state.username);
+    get('join-invite-username').hidden = Boolean(state.username);
+    get('join-invite-help').hidden = Boolean(state.username);
+    get('join-invite-description').textContent = '@' + state.invite.username + ' invited you to connect.';
+    get('join-invite-error').textContent = '';
+    inviteDialog.showModal();
+  }
+
+  join.onclick = () => void promptInvite();
+  inviteForm.onsubmit = event => {
+    event.preventDefault();
+    const button = inviteForm.querySelector('[type="submit"]');
+    void perform(button, get('join-invite-error'), async current => {
+      if (!inviteForm.elements.username.disabled) {
+        const saved = await call('username', { username: inviteForm.elements.username.value });
+        if (current !== epoch) return;
+        state.username = saved.username;
+        inviteForm.elements.username.disabled = true;
+        get('join-invite-username').hidden = get('join-invite-help').hidden = true;
+      }
       const result = await call('join', { invite });
       if (current !== epoch) return;
-      invite = '';
-      try { sessionStorage.removeItem(storageKey); } catch {}
+      clearInvite();
+      inviteDialog.close();
       await refresh();
-      if (current === epoch) panelStatus.textContent = result.alreadyFriends ? 'You’re already friends.' : 'Friend added.';
+      if (current === epoch) (active ? panelStatus : get('status')).textContent = result.alreadyFriends ? 'You’re already friends.' : 'Friend added.';
     });
   };
 
@@ -311,23 +348,24 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       if (current !== epoch) return;
       const url = new URL('/', location.origin);
       url.hash = new URLSearchParams({ friend: result.invite }).toString();
-      link.value = url.href;
+      shareUrl = url.href;
+      link.value = inviteMessage + '\n\n' + shareUrl;
       get('friend-link-actions').hidden = false;
     });
   };
   const share = get('friend-share');
   share.hidden = typeof navigator.share !== 'function';
   share.onclick = async () => {
-    try { await navigator.share({ title: 'Add me on Resolve', url: link.value }); }
-    catch (error) { if (error.name !== 'AbortError') dialogStatus.textContent = 'Use Copy link to share the invite.'; }
+    try { await navigator.share({ text: inviteMessage, url: shareUrl }); }
+    catch (error) { if (error.name !== 'AbortError') dialogStatus.textContent = 'Use Copy invite to share the message.'; }
   };
   get('friend-copy').onclick = async () => {
     try {
       await navigator.clipboard.writeText(link.value);
-      dialogStatus.textContent = 'Link copied.';
+      dialogStatus.textContent = 'Invite copied.';
     } catch {
       link.select();
-      dialogStatus.textContent = 'Copy the selected link to share it.';
+      dialogStatus.textContent = 'Copy the selected message to share the invite.';
     }
   };
   document.addEventListener('visibilitychange', () => { if (active && !document.hidden) void refresh(); });
@@ -338,5 +376,5 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     void refreshSharing();
   }
 
-  return { show, showNewResolution, hasInvite: Boolean(invite) };
+  return { show, showNewResolution, promptInvite, hasInvite: () => Boolean(invite) };
 }

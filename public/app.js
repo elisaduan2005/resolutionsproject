@@ -75,7 +75,7 @@ async function api(path, data, headers = {}) {
   const options = data === undefined ? { headers } : {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   };
-  const response = await fetch('/api/' + path, options);
+  const response = await fetch('/api/' + path, { ...options, redirect: 'error' });
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
   return result;
@@ -491,6 +491,7 @@ function setupAccount(mode) {
   get('account-heading').textContent = heading;
   get('account-email').hidden = !signedIn;
   get('account-email').textContent = email;
+  get('account-invite-note').hidden = signedIn || !friendsUI.hasInvite();
   get('credentials').hidden = signedIn;
   get('google-signup').hidden = signedIn;
   get('google-note').hidden = googleEnabled;
@@ -505,12 +506,13 @@ function setupAccount(mode) {
   get('switch-mode').textContent = creating ? 'Sign in instead' : 'Create account';
   get('account-submit').textContent = signedIn ? 'Sign out' : heading;
 }
-get('account').onclick = () => {
+function openAccount(mode = 'login') {
   if (authPending) return;
   accountForm.reset();
-  setupAccount('login');
+  setupAccount(mode);
   get('account-dialog').showModal();
-};
+}
+get('account').onclick = () => openAccount();
 get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'register' : 'login');
 function applySession(session) {
   email = session.email || '';
@@ -535,6 +537,7 @@ accountForm.onsubmit = async event => {
     applySession(await (email ? api('logout', {}) : api(accountMode, credentials)));
     accountForm.reset();
     get('account-dialog').close();
+    if (email) void friendsUI.promptInvite();
   } catch (error) {
     get('account-error').textContent = error.message;
   } finally {
@@ -552,7 +555,7 @@ const friendsUI = createFriendsUI({
     get('account').click();
   },
 });
-if (friendsUI.hasInvite) plannerTab = 'friends';
+if (friendsUI.hasInvite()) plannerTab = 'check-in';
 const plannerTabs = [get('check-in-tab'), get('calendar-tab'), get('friends-tab')];
 plannerTabs.forEach((tab, index) => {
   tab.onclick = () => {
@@ -597,10 +600,13 @@ function accountHeader() {
 }
 
 async function beginCalendarConsent(path, headers) {
-  const response = await fetch(path, { headers });
+  const response = await fetch(path, { headers, redirect: 'error' });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
-  return result.url;
+  const target = new URL(result.url);
+  if (target.origin !== 'https://accounts.google.com' || target.pathname !== '/o/oauth2/v2/auth' ||
+      target.username || target.password || target.hash) throw new Error('Google authorization is unavailable.');
+  return target.href;
 }
 
 function showSyncState(state) {
@@ -879,11 +885,14 @@ api('session').then(session => {
     get('add-friend').disabled = false;
     const googleError = new URLSearchParams(location.search).get('googleError');
     if (googleError) {
-      get('account').click();
+      openAccount(friendsUI.hasInvite() ? 'register' : 'login');
       get('account-error').textContent = googleError === 'existing'
         ? 'This email already has a password account. Sign in with your email and password.'
         : 'Google sign-in could not be completed. Try again or use your email and password.';
       history.replaceState(null, '', '/');
+    } else if (friendsUI.hasInvite()) {
+      if (email) void friendsUI.promptInvite();
+      else openAccount('register');
     }
     if (calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError')) {
       history.replaceState(null, '', '/');

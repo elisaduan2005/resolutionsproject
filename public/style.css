@@ -79,6 +79,8 @@ p{color:var(--muted)}
 .friend-form label,#friend-link-actions{width:100%}
 .friend-form p,#friend-dialog-status,#friends-status{font-size:13px;color:var(--muted)}
 #friend-link-actions .friend-buttons,#friend-link-actions p{margin-top:8px}
+#friend-link{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--wash);color:inherit;font:inherit;font-size:13px;resize:vertical}
+#account-invite-note,#join-invite-description,#join-invite-help,#join-invite-error{font-size:13px;margin-bottom:10px}
 .calendar-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;padding:0 16px 12px}
 #calendar-status{margin-right:auto;color:var(--muted);font-size:13px}
 .calendar-sync{padding:0 16px 12px}

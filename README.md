@@ -58,7 +58,7 @@ External Google OAuth apps in **Testing** issue Calendar refresh tokens that exp
 
 ## Friends
 
-Sign in and open **Add friend** to choose a unique username. Send a request by username or create an invite link to share in a text message. A username request becomes a friendship when the other person accepts it. An invite link expires after seven days and lets a signed-in recipient accept directly. Open the **Friends** tab to see your friends and pending requests.
+Sign in and open **Add friend** to choose a unique username. Send a request by username or create an invite link and use **Copy invite** to paste the message into a text. A username request becomes a friendship when the other person accepts it. An invite link opens on Weekly check-in and prompts recipients to create an account and choose a username if needed. The link expires after seven days. Open the **Friends** tab to see your friends and pending requests.
 
 In **Friends**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a resolution and save to stop sharing it with that friend. Your check-in history stays private.
 
@@ -71,6 +71,8 @@ Share invites from the same hosted Resolve site your friends use. Links from `lo
 Create a **Free Web Service** from the GitHub repository using the Node runtime and the `main` branch. Set the build command to `npm ci` and the start command to `npm start`. In the service’s **Environment** tab, set `HOST=0.0.0.0` and `COOKIE_SECURE=1`.
 
 To enable Google sign-in on the deployed app, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Render’s **Environment** tab. Set `GOOGLE_REDIRECT_URI` to `https://resolutionsproject.onrender.com/auth/google/callback` and register that same URL under **Authorized redirect URIs** for the matching OAuth client in Google Cloud. Use **Save and deploy**, then test **Continue with Google** from the live site.
+
+Render uses HTTPS-only session cookies. Existing hosted users may need to sign in again after the cookie name changes. If Google Safe Browsing flags the site, check [Search Console’s Security Issues report](https://support.google.com/webmasters/answer/9044101) for affected URLs. After deploying and confirming the fix on those URLs, request a review in that report.
 
 If you create a new Render service for a shorter URL, use the exact hostname Render assigns. Update the demo link above and the Google redirect URI in both Render and Google Cloud.
 
