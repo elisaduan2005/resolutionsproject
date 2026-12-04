@@ -89,6 +89,12 @@ p{color:var(--muted)}
 .friend-message-compose textarea{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;color:inherit;resize:vertical}
 .resolution-invitations{margin:16px 22px 0;padding:12px 14px;background:var(--wash);border:1px solid var(--line);border-radius:10px}
 .resolution-invitations h3{margin:0;font-size:15px}
+.friend-request-panel{margin:0 0 16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--wash)}
+.friend-request-panel h3{margin:0;font-size:15px}
+.friend-request-panel .friends-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.friend-request-panel .friend-buttons{flex-wrap:nowrap}
+.friend-request-decline{background:var(--soft);color:var(--accent);border-color:var(--tint-strong)}
+.friend-request-decline:hover{background:var(--tint-strong)}
 .resolution-invitations small,.goal-sharing{display:block;margin-top:4px;color:var(--muted);font-size:12px}
 .goal-sharing{color:var(--accent);overflow-wrap:anywhere}
 @media(max-width:600px){

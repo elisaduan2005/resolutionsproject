@@ -121,11 +121,14 @@
           </div>
           <p id="friends-status" role="status"></p>
           <button id="friends-sign-in" class="button outline" type="button" hidden>Sign in</button>
+          <section id="friend-incoming" class="friend-request-panel" aria-labelledby="friend-requests-heading" hidden>
+            <h3 id="friend-requests-heading">Friend requests</h3>
+            <ul class="friends-list"></ul>
+          </section>
           <div class="friends-layout">
             <aside class="friends-sidebar" aria-label="Friends and requests">
               <h3>Friends</h3>
               <ul id="friends-list" class="friends-list"></ul>
-              <section id="friend-incoming" hidden><h3>Friend requests</h3><ul class="friends-list"></ul></section>
               <section id="friend-outgoing" hidden><h3>Sent requests</h3><ul class="friends-list"></ul></section>
               <button id="friend-remove" class="button outline" type="button" hidden>Remove friend</button>
             </aside>

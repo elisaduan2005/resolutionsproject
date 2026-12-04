@@ -72,7 +72,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       for (const [action, label] of Object.entries(actions)) {
         const button = create('button', label);
         button.type = 'button';
-        button.className = 'button outline';
+        button.className = 'button ' + (action === 'accept' ? 'primary' : action === 'decline' ? 'friend-request-decline' : 'outline');
         button.setAttribute('aria-label', label + ' request for @' + friend.username);
         button.onclick = () => perform(button, panelStatus, async () => {
           const current = epoch;
