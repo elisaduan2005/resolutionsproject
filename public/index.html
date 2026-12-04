@@ -171,8 +171,9 @@
           <div class="friend-resolutions-header">
             <h3 id="challenge-week"></h3>
             <div class="friend-buttons">
-              <button id="challenge-previous" class="button outline" type="button">Previous week</button>
-              <button id="challenge-next" class="button outline" type="button">Next week</button>
+              <button id="challenge-previous" class="button outline arrow" type="button" aria-label="Previous week">‹</button>
+              <button id="challenge-today" class="button outline" type="button">Today</button>
+              <button id="challenge-next" class="button outline arrow" type="button" aria-label="Next week">›</button>
             </div>
           </div>
           <p id="challenge-status" role="status"></p>
@@ -246,7 +247,7 @@
       <label><input type="radio" name="weekday" value="6"><span>Saturday</span></label>
       <label><input type="radio" name="weekday" value="0"><span>Sunday</span></label>
     </fieldset>
-    <fieldset id="goal-friend-choices" class="friend-share-choices" hidden disabled><legend>Invite friends</legend></fieldset>
+    <fieldset id="goal-friend-choices" class="friend-share-choices" hidden disabled><legend>Invite one or more friends</legend></fieldset>
     <p id="goal-error" role="alert"></p>
     <div class="dialog-actions"><button id="delete" class="button danger" type="button" hidden>Delete</button><button id="goal-submit" class="button primary" type="submit">Save resolution</button></div>
   </form>

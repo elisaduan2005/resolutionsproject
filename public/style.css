@@ -126,9 +126,12 @@ p{color:var(--muted)}
 .challenge-card{padding:14px;border:1px solid var(--line);border-radius:10px}
 .challenge-card h4{margin:0;overflow-wrap:anywhere}
 .challenge-card p{margin-top:5px;font-size:13px;color:var(--muted)}
-.challenge-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:12px;text-align:center}
-.challenge-days label{display:grid;justify-items:center;gap:5px;font-size:12px;margin:0}
-.challenge-days input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.challenge-grid-wrap{margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.challenge-grid{min-width:0}
+.challenge-grid th:first-child{width:auto;text-align:center;padding-left:3px}
+.challenge-grid thead th{border-top:0}
+.challenge-grid td{height:60px}
+.challenge-grid .check-in-target{min-width:0;width:100%;margin:0}
 .friends-list .activity-resolution{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
 .activity-resolution-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;font-size:13px}
 .activity-kudos{background:var(--page);color:var(--accent);border:1px solid var(--line);border-radius:8px;padding:4px 8px}

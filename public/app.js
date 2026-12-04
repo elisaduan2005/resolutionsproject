@@ -376,8 +376,8 @@ function renderChallenges() {
       detail: own.get(goal.id)?.map(share => '@' + share.username + (share.accepted ? '' : ' (invited)')).join(', ') || 'No participants yet.',
       peers: own.get(goal.id)?.filter(share => share.accepted) || [],
     })),
-    ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks }) => ({
-      goal, owner, checks, detail: 'Hosted by @' + username, peers: [{ username, checks: hostChecks }],
+    ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks, peers = [] }) => ({
+      goal, owner, checks, detail: 'Hosted by @' + username, peers: [{ username, checks: hostChecks }, ...peers],
     })),
   ];
   const cards = challenges.map(({ goal, owner, checks, detail, peers }) => {
@@ -410,19 +410,34 @@ function renderChallenges() {
     };
     updateTotal(checks);
     card.append(header, element('p', '', detail), total);
-    const days = element('div', 'challenge-days');
+    const grid = element('table', 'challenge-grid');
+    grid.setAttribute('aria-label', goal.title + ' weekly check-ins');
+    const headings = grid.createTHead().insertRow();
+    const days = grid.createTBody().insertRow();
     const end = endDate(goal);
     for (let index = 0; index < 7; index++) {
       const date = addDays(monday, index);
       const day = dateKey(date);
-      const label = element('label', '', weekdayFormat.format(date) + ' ' + date.getDate());
-      const input = element('input');
+      const heading = element('th', day === todayKey ? 'today' : '', weekdayFormat.format(date));
+      heading.scope = 'col';
+      heading.append(element('span', 'day-number', date.getDate()));
+      headings.append(heading);
+      const cell = days.insertCell();
+      if (day < goal.start || day > end) {
+        cell.className = 'inactive';
+        cell.append(element('span', 'inactive-day', '—'));
+        continue;
+      }
+      const label = element('label', 'check-in-target');
+      const input = element('input', 'check-in-box');
       input.type = 'checkbox';
       input.checked = checkInCount(checks, day, week) > 0;
-      input.disabled = day < goal.start || day > end;
+      cell.classList.toggle('marked', input.checked);
+      cell.classList.toggle('unscheduled', !occurrenceKey(goal, date, end));
       input.setAttribute('aria-label', goal.title + ', ' + weekFormat.format(date));
       input.onchange = async () => {
         if (owner === undefined) {
+          cell.classList.toggle('marked', input.checked);
           tracker.checks[goal.id] ??= {};
           setCheckInCount(tracker.checks[goal.id], day, week, Number(input.checked));
           updateTotal(tracker.checks[goal.id]);
@@ -442,6 +457,7 @@ function renderChallenges() {
           const result = await api('friends/challenge-check', { owner, goal: goal.id, day, checked: input.checked }, accountHeader());
           if (weeklyShareRequest !== request) return;
           applyWeeklyShares(result);
+          cell.classList.toggle('marked', input.checked);
           updateTotal(result.received.find(item => item.owner === owner && item.goal.id === goal.id)?.checks);
           if (!input.isConnected && plannerTab === 'friend-resolutions') renderChallenges();
         } catch (error) {
@@ -457,9 +473,11 @@ function renderChallenges() {
         }
       };
       label.append(input);
-      days.append(label);
+      cell.append(label);
     }
-    card.append(days);
+    const scroll = element('div', 'challenge-grid-wrap');
+    scroll.append(grid);
+    card.append(scroll);
     for (const peer of peers) card.append(element('p', '', '@' + peer.username + ' · ' + summary(peer.checks)));
     return card;
   });
@@ -467,6 +485,7 @@ function renderChallenges() {
 }
 
 get('challenge-previous').onclick = () => { challengeOffset--; renderChallenges(); };
+get('challenge-today').onclick = () => { challengeOffset = 0; renderChallenges(); };
 get('challenge-next').onclick = () => { challengeOffset++; renderChallenges(); };
 
 function renderResolutionInvitations() {
@@ -1079,7 +1098,7 @@ function kudosButton(friend, goal, week) {
     status.textContent = '';
     try {
       const liked = button.getAttribute('aria-pressed') !== 'true';
-      const result = await api('friends/kudos', { friend, goal: goal.id, week, liked }, accountHeader());
+      const result = await api('friends/kudos', { friend, goal: goal.id, host: goal.host, week, liked }, accountHeader());
       if (writes !== kudosWrites) return;
       update(result);
       renderedActivity = undefined;
@@ -1193,7 +1212,7 @@ async function refreshActivity() {
     get('activity-status').textContent = activity.length ? '' : 'No friends yet. Use Add friend to get started.';
     drawLeaderboard(activity);
     get('activity-list').replaceChildren(...activitySections(activity, received, week));
-    const access = JSON.stringify(activity.map(friend => [friend.id, friend.goals.map(goal => goal.id)]));
+    const access = JSON.stringify(activity.map(friend => [friend.id, friend.goals.map(goal => [goal.host, goal.id])]));
     if (activityHistory.week !== week || activityHistory.access !== access || activityHistory.earliest !== earliest) {
       resetActivityHistory({ week, access, earliest, next: dateKey(addDays(monday, -7)) });
       if (!get('activity-earlier').hidden) void loadEarlierActivity();
