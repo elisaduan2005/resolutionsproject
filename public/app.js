@@ -391,11 +391,11 @@ function renderChallenges() {
       edit.onclick = () => openGoal(goal);
       actions.append(edit, visibilityToggle(goal));
     }
-    const leave = element('button', 'button outline', 'Leave');
+    const leave = element('button', 'button outline', 'Leave challenge');
     leave.type = 'button';
     leave.setAttribute('aria-label', 'Leave ' + goal.title);
     leave.onclick = async () => {
-      if (!confirm('Leave “' + goal.title + '”?')) return;
+      if (!confirm('Leave “' + goal.title + '”? Your resolution and check-ins will move to Weekly check-in.')) return;
       leave.disabled = true;
       try { await leaveSharedResolution(goal.id, owner); }
       catch (error) { get('challenge-status').textContent = error.message; }
@@ -515,9 +515,13 @@ function applyWeeklyShares(result) {
   weeklyShares = result;
   weeklySharesReady = true;
   for (const id of result.removed || []) removeGoalFromTracker(id);
-  const current = new Set(tracker.goals.map(goal => goal?.id));
+  const current = new Map(tracker.goals.map(goal => [goal?.id, goal]));
   for (const goal of result.retained || []) {
-    if (current.has(goal.id)) continue;
+    const existing = current.get(goal.id);
+    if (existing) {
+      if (goal.challenge === false) existing.challenge = false;
+      continue;
+    }
     tracker.goals.push(goal);
     const checks = result.retainedChecks?.[goal.id];
     if (checks) tracker.checks[goal.id] = checks;
@@ -687,27 +691,33 @@ function removeGoalFromTracker(id) {
 }
 
 async function leaveSharedResolution(id, owner) {
+  if (weeklyShareAnswering) throw new Error('Wait for the current challenge update to finish.');
   const account = email;
   const headers = accountHeader();
-  await saveQueue;
-  if (account !== email) return;
-  await api('friends/leave-resolution', { goal: id, owner }, headers);
-  if (account !== email) return;
-  if (owner === undefined) {
-    removeGoalFromTracker(id);
-    weeklyShares.outgoing = weeklyShares.outgoing.filter(share => share.goal !== id);
-  } else {
-    weeklyShares.received = weeklyShares.received.filter(item => item.owner !== owner || item.goal.id !== id);
+  const request = Symbol();
+  weeklyShareRequest = request;
+  weeklyShareAnswering = true;
+  try {
+    await saveQueue;
+    if (account !== email || weeklyShareRequest !== request) return;
+    const result = await api('friends/leave-resolution', { goal: id, owner }, headers);
+    if (weeklyShareRequest !== request) return;
+    applyWeeklyShares(result);
+    render();
+    get('challenge-status').textContent = 'Resolution moved to Weekly check-in.';
+  } finally {
+    if (weeklyShareRequest === request) {
+      weeklyShareRequest = undefined;
+      weeklyShareAnswering = false;
+    }
   }
-  render();
-  void refreshWeeklyShares();
 }
 
 get('delete').onclick = async () => {
   const id = editingId;
   const shared = tracker.goals.some(goal => goal?.id === id && goal.challenge) ||
     weeklyShares.outgoing.some(share => share.goal === id);
-  const text = shared ? 'Leave this shared resolution? Other participants can keep it.' : 'Delete this resolution and its check-ins?';
+  const text = shared ? 'Leave this challenge? Your resolution and check-ins will move to Weekly check-in.' : 'Delete this resolution and its check-ins?';
   if (!confirm(text)) return;
   const account = email;
   const headers = accountHeader();

@@ -197,7 +197,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   };
   removeFriend.onclick = () => {
     const friend = selectedFriend;
-    if (!friend || !window.confirm('Remove @' + friend.username + '? You’ll both keep personal copies of resolutions you accepted.')) return;
+    if (!friend || !window.confirm('Remove @' + friend.username + '? You’ll keep your check-ins. Challenges you no longer share will move to Weekly check-in.')) return;
     void perform(removeFriend, panelStatus, async current => {
       await call('remove', { id: friend.id });
       if (current !== epoch) return;

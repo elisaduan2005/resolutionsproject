@@ -415,7 +415,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       if (!source || source.friendsVisible === false) continue;
       if (!updates.has(recipient)) updates.set(recipient, await trackerFor(recipient));
       const id = randomUUID();
-      updates.get(recipient).goals.push({ ...source, id, challenge: undefined });
+      updates.get(recipient).goals.push({ ...source, id, challenge: false });
       const checks = await challengeChecks(owner, recipient, goal);
       if (Object.keys(checks).length) updates.get(recipient).checks[id] = checks;
       copies.push({ recipient, id });
@@ -428,13 +428,31 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     for (const { recipient, id } of copies) await recordChange.run(recipient, id, 0);
   }
 
+  async function makeUnsharedPersonal(owner, goals) {
+    if (!goals.length) return;
+    const tracker = await trackerFor(owner);
+    const moved = [];
+    for (const goal of tracker.goals) {
+      if (!goals.includes(goal?.id) || (await sharesForGoal.all(owner, goal.id)).length) continue;
+      goal.challenge = false;
+      moved.push(goal.id);
+    }
+    if (!moved.length) return;
+    await saveTracker.run(JSON.stringify(tracker), owner);
+    for (const id of moved) await recordChange.run(owner, id, 0);
+  }
+
   async function leaveResolution(account, { owner = account, goal }) {
     if (!Number.isSafeInteger(owner) || typeof goal !== 'string') return error(400, 'Choose a shared resolution.');
     if (account !== owner) {
-      const result = await db.prepare(
-        'DELETE FROM resolution_shares WHERE owner = ? AND recipient = ? AND goal = ? AND accepted = 1'
-      ).run(owner, account, goal);
-      return result.changes ? ok({}) : error(404, 'This shared resolution is no longer available.');
+      if (!(await shares.all(owner, account)).some(row => row.goal === goal && row.accepted)) {
+        return error(404, 'This shared resolution is no longer available.');
+      }
+      const failure = await preserveResolutions([{ owner, recipient: account, goal }]);
+      if (failure) return failure;
+      await removeShare.run(owner, account, goal);
+      await makeUnsharedPersonal(owner, [goal]);
+      return weeklyShares(account);
     }
     const participants = await sharesForGoal.all(account, goal);
     const tracker = await trackerFor(account);
@@ -444,7 +462,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const failure = await preserveResolutions(participants.filter(row => row.accepted)
       .map(({ recipient }) => ({ owner, recipient, goal })));
     if (failure) return failure;
-    return removePersonalResolution(account, goal, tracker);
+    await db.prepare('DELETE FROM resolution_shares WHERE owner = ? AND goal = ?').run(account, goal);
+    await makeUnsharedPersonal(account, [goal]);
+    return weeklyShares(account);
   }
 
   async function removePersonalResolution(account, goal, tracker) {
@@ -474,13 +494,18 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       }
       const changes = await personalChanges.all(account);
       const removed = new Set(changes.filter(row => row.removed).map(row => row.goal));
-      const retain = new Set(changes.filter(row => !row.removed && !ids.has(row.goal)).map(row => row.goal));
+      const retain = new Set(changes.filter(row => !row.removed).map(row => row.goal));
       tracker.goals = tracker.goals.filter(goal => !removed.has(goal?.id));
       for (const id of removed) delete tracker.checks[id];
       if (retain.size) {
         const previous = await trackerFor(account);
-        tracker.goals.push(...previous.goals.filter(goal => retain.has(goal?.id)));
-        for (const id of retain) {
+        for (const goal of previous.goals.filter(goal => retain.has(goal?.id))) {
+          const id = goal.id;
+          if (ids.has(id)) {
+            if (goal.challenge === false) tracker.goals.find(item => item?.id === id).challenge = false;
+            continue;
+          }
+          tracker.goals.push(goal);
           if (previous.checks[id]) tracker.checks[id] = previous.checks[id];
         }
       }
@@ -607,13 +632,14 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     }
     if (action === 'remove') {
       const other = data.id;
+      let affected = [];
       if (!Number.isSafeInteger(other) || other <= 0 || other === account) return error(400, 'Choose a friend.');
       if (await canShare(account, other)) {
-        const accepted = await db.prepare(`
-          SELECT owner, recipient, goal FROM resolution_shares WHERE accepted = 1
-          AND ((owner = ? AND recipient = ?) OR (owner = ? AND recipient = ?))
+        affected = await db.prepare(`
+          SELECT owner, recipient, goal, accepted FROM resolution_shares
+          WHERE (owner = ? AND recipient = ?) OR (owner = ? AND recipient = ?)
         `).all(account, other, other, account);
-        const failure = await preserveResolutions(accepted);
+        const failure = await preserveResolutions(affected.filter(row => row.accepted));
         if (failure) return failure;
       }
       const removed = await db.prepare('DELETE FROM friendships WHERE first_account = ? AND second_account = ? AND accepted = 1')
@@ -623,6 +649,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
           .run(account, other, other, account);
         await db.prepare('DELETE FROM resolution_shares WHERE (owner = ? AND recipient = ?) OR (owner = ? AND recipient = ?)')
           .run(account, other, other, account);
+        for (const owner of [account, other]) {
+          await makeUnsharedPersonal(owner, affected.filter(row => row.owner === owner).map(row => row.goal));
+        }
       }
       return ok({});
     }
