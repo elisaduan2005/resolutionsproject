@@ -129,25 +129,6 @@
               <section id="friend-outgoing" hidden><h3>Sent requests</h3><ul class="friends-list"></ul></section>
               <button id="friend-remove" class="button outline" type="button" hidden>Remove friend</button>
             </aside>
-            <div id="friend-resolution-content" class="friend-resolutions" hidden>
-              <div class="friend-resolutions-header">
-                <h2 id="friend-resolutions-heading">Shared resolutions</h2>
-                <div class="friend-buttons">
-                  <button id="friend-new-resolution" class="button primary" type="button" hidden>Launch a challenge</button>
-                  <button id="friend-share-resolutions" class="button outline" type="button" hidden>Manage sharing</button>
-                </div>
-              </div>
-              <p id="friend-resolutions-status" role="status">Choose a friend to see shared resolutions.</p>
-              <section id="friend-progress" aria-labelledby="friend-progress-heading" hidden>
-                <h3 id="friend-progress-heading">Weekly progress</h3>
-                <p id="friend-progress-week"></p>
-                <div id="friend-progress-cards" class="friend-progress-cards"></div>
-              </section>
-              <section id="friend-shared-resolutions" aria-labelledby="friend-shared-heading" hidden>
-                <h3 id="friend-shared-heading"></h3>
-                <ul id="friend-shared-list" class="friends-list"></ul>
-              </section>
-            </div>
             <div id="friend-chat-content">
               <h2 id="friend-messages-heading">Chat</h2>
               <p id="friend-chat-empty">Choose a friend to start chatting.</p>
@@ -171,11 +152,32 @@
         </div>
       </section>
       <section id="friend-resolutions" role="tabpanel" aria-labelledby="friend-resolutions-tab" hidden>
+        <div class="friends friend-resolutions">
+          <div class="friend-resolutions-header">
+            <h2>Shared resolutions</h2>
+            <div class="friend-buttons">
+              <button id="friend-new-resolution" class="button primary" type="button" hidden>Launch a challenge</button>
+              <button id="friend-share-resolutions" class="button outline" type="button" hidden>Manage sharing</button>
+            </div>
+          </div>
+          <p id="friend-resolutions-status" role="status"></p>
+        </div>
         <section id="resolution-invitations" class="resolution-invitations" aria-labelledby="resolution-invitations-heading" hidden>
           <h3 id="resolution-invitations-heading">Challenge invitations</h3>
           <p id="resolution-invite-status" role="status"></p>
           <ul id="resolution-invite-list" class="friends-list"></ul>
         </section>
+        <div id="challenge-check-ins" class="friends" hidden>
+          <div class="friend-resolutions-header">
+            <h3 id="challenge-week"></h3>
+            <div class="friend-buttons">
+              <button id="challenge-previous" class="button outline" type="button">Previous week</button>
+              <button id="challenge-next" class="button outline" type="button">Next week</button>
+            </div>
+          </div>
+          <p id="challenge-status" role="status"></p>
+          <div id="challenge-list"></div>
+        </div>
       </section>
       <section id="activity" class="friends" role="tabpanel" aria-labelledby="activity-tab" hidden>
         <div class="activity-layout">
@@ -191,6 +193,9 @@
             <p id="activity-status" role="status"></p>
             <p id="activity-kudos-status" role="status"></p>
             <div id="activity-list"></div>
+            <div id="activity-history"></div>
+            <button id="activity-earlier" class="button outline" type="button" hidden>Load earlier weeks</button>
+            <p id="activity-history-status" role="status"></p>
           </div>
         </div>
       </section>
@@ -302,7 +307,8 @@
 <dialog id="friend-resolutions-dialog" aria-labelledby="friend-share-heading">
   <form id="friend-resolution-form">
     <div class="dialog-heading"><h2 id="friend-share-heading">Manage shared resolutions</h2><button type="button" class="close" aria-label="Close">×</button></div>
-    <p id="friend-share-description"></p>
+    <label for="friend-share-recipient">Friend</label>
+    <select id="friend-share-recipient"></select>
     <fieldset id="friend-share-choices" class="friend-share-choices"><legend>Resolutions to share</legend></fieldset>
     <p id="friend-share-error" role="alert"></p>
     <div class="dialog-actions"><button class="button primary" type="submit">Save sharing</button></div>

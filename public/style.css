@@ -68,11 +68,10 @@ p{color:var(--muted)}
 .friends-sidebar #friends-list button:hover{background:var(--wash)}
 .friends-sidebar > .button{margin-top:12px}
 .friend-resolutions-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
-.friend-resolutions p,#friend-share-description{margin-top:5px;font-size:13px}
+.friend-resolutions p{margin-top:5px;font-size:13px}
 .friend-share-choices{display:grid;gap:6px;margin:14px 0 0;padding:10px;border:1px solid var(--line);border-radius:8px;max-height:42vh;overflow:auto}
 .friend-share-choices label{margin:0;display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
 .friend-share-choices input{margin:0;width:auto;flex:none;accent-color:var(--accent)}
-.friend-resolution-detail{color:var(--muted);font-size:12px}
 .friends #friend-messages{margin-top:8px}
 #friend-chat-content{min-width:0}
 #friend-chat-empty{margin-top:5px;font-size:13px}
@@ -91,7 +90,6 @@ p{color:var(--muted)}
 .resolution-invitations h3{margin:0;font-size:15px}
 .resolution-invitations small,.goal-sharing{display:block;margin-top:4px;color:var(--muted);font-size:12px}
 .goal-sharing{color:var(--accent);overflow-wrap:anywhere}
-.shared-day{color:var(--accent);font-size:18px}
 @media(max-width:600px){
   .friends-layout{grid-template-columns:minmax(0,1fr);gap:14px}
   .friends-sidebar{padding:0 0 12px;border-right:0;border-bottom:1px solid var(--line)}
@@ -120,6 +118,17 @@ p{color:var(--muted)}
 .activity-feed{min-width:0}
 .activity-leaderboard[hidden] + .activity-feed{grid-column:1/-1}
 #activity-list{display:grid;gap:16px;margin-top:16px}
+#activity-history,#challenge-list{display:grid;gap:14px}
+.activity-history-week{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.activity-history-week > h3{margin:0 0 12px}
+#activity-earlier{margin-top:14px}
+#challenge-status,#activity-history-status{color:var(--muted);font-size:13px}
+.challenge-card{padding:14px;border:1px solid var(--line);border-radius:10px}
+.challenge-card h4{margin:0;overflow-wrap:anywhere}
+.challenge-card p{margin-top:5px;font-size:13px;color:var(--muted)}
+.challenge-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:12px;text-align:center}
+.challenge-days label{display:grid;justify-items:center;gap:5px;font-size:12px;margin:0}
+.challenge-days input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
 .friends-list .activity-resolution{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
 .activity-resolution-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;font-size:13px}
 .activity-kudos{background:var(--page);color:var(--accent);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
@@ -289,14 +298,6 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .repeat-row{display:flex;align-items:flex-start;flex-wrap:wrap;gap:0 14px}
 .repeat-row .repeat-fields{grid-template-columns:100px auto}
 
-.friend-progress-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;margin-top:8px}
-.friend-progress-cards > div{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);text-align:center;overflow-wrap:anywhere}
-.friend-progress-cards h4{margin:0 0 5px}
-.friend-flower{position:relative;width:72px;height:72px;margin:4px auto}
-.friend-flower span,.friend-flower::after{position:absolute;inset:50% auto auto 50%}
-.friend-flower span{width:12px;height:22px;border-radius:60% 60% 45% 45%;background:#e2d9ca;transform:translate(-50%,-50%) rotate(var(--turn)) translateY(-23px)}
-.friend-flower span.filled{background:#f3b736}
-.friend-flower::after{content:"";width:23px;height:23px;border-radius:50%;background:#855535;border:3px dotted #dfae68;transform:translate(-50%,-50%)}
 .site-footer{padding:16px;text-align:center;color:var(--muted);font-size:13px}
 
 .mobile-day{display:none}
@@ -336,13 +337,11 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
   .mobile-day strong{font-size:13px;color:#28282b}
   .today-cell .mobile-day strong{background:var(--accent);color:white;border-radius:5px;padding-inline:4px}
   .check-in-target{width:100%;min-width:0}
-  .inactive-day,.shared-day > [role=img]{align-self:center;margin-top:11px}
+  .inactive-day{align-self:center;margin-top:11px}
 
   .friends{padding:12px}
   .friend-resolutions-header{align-items:start;flex-direction:column}
   .friend-buttons .button{padding-inline:10px;white-space:normal}
-  .friend-progress-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .friend-progress-cards > div{padding:9px}
   .friend-message-scroll{max-height:min(320px,45dvh)}
   .overview{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 12px 12px}
   dialog,#goal-dialog{width:calc(100% - 20px);padding:16px}

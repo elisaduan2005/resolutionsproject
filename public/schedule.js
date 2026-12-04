@@ -92,6 +92,7 @@ export function trackerStats(tracker, start, end) {
   return { active, planned, done, logged };
 }
 
-export function progressText({ logged }) {
+export function progressText({ logged, planned }) {
+  if (planned > 0) return `${logged} of ${planned} check-ins logged`;
   return logged + (logged === 1 ? ' check-in logged' : ' check-ins logged');
 }

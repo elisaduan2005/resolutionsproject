@@ -84,8 +84,10 @@ let saveQueue = Promise.resolve();
 let authPending = false;
 const emptyWeeklyShares = { outgoing: [], received: [], pending: [] };
 let weeklyShares = emptyWeeklyShares;
+let weeklySharesReady = false;
 let weeklyShareRequest;
 let weeklyShareAnswering = false;
+let challengeOffset = 0;
 
 async function api(path, data, headers = {}) {
   const options = data === undefined ? { headers } : {
@@ -150,7 +152,8 @@ function repeatLabel(goal) {
 }
 
 function stats(start, end) {
-  return trackerStats(tracker, start, end);
+  const shared = new Set(weeklyShares.outgoing.map(share => share.goal));
+  return trackerStats({ ...tracker, goals: tracker.goals.filter(goal => !goal?.challenge && !shared.has(goal?.id)) }, start, end);
 }
 
 function renderOverview(start) {
@@ -207,7 +210,10 @@ function render() {
   });
   showCalendarWeek(plannerTab === 'calendar' ? monday : null);
   friendsUI.show(friendsView ? plannerTab : '', email);
-  if (plannerTab === 'friend-resolutions') renderResolutionInvitations();
+  if (plannerTab === 'friend-resolutions') {
+    renderResolutionInvitations();
+    renderChallenges();
+  }
   showActivity(activityView);
   get('planner-heading').textContent = weekly ? 'Weekly check-in' : viewNames[view] + ' overview';
   get('progress-heading').textContent = viewNames[view] + ' progress';
@@ -220,9 +226,10 @@ function render() {
   if (weekly && (jumpDate.value < dates[0] || jumpDate.value > dates[6])) {
     jumpDate.value = offset ? dates[0] : todayKey;
   }
-  get('grid').parentElement.hidden = !weekly;
-  get('overview').hidden = weekly;
-  get('planner-note').hidden = !weekly;
+  const trackerReady = !email || weeklySharesReady;
+  get('grid').parentElement.hidden = !weekly || !trackerReady;
+  get('overview').hidden = weekly || !trackerReady;
+  get('planner-note').hidden = !weekly || !trackerReady;
   get('filters').closest('.categories').hidden = !weekly || plannerTab !== 'check-in';
   const progress = stats(start, end);
   const { active, planned, done: completed } = progress;
@@ -234,10 +241,9 @@ function render() {
   flower.style.setProperty('--bloom', planned ? 0.38 + 0.62 * growth : 0.38);
   flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
   get('progress-copy').textContent = progressText(progress);
-  if (plannerTab !== 'check-in') return;
+  if (plannerTab !== 'check-in' || !trackerReady) return;
   if (!weekly) { renderOverview(start); return; }
-  const received = weeklyShares.received.filter(({ goal }) => goal.start && goal.end && goal.start <= dates[6] && goal.end >= dates[0]);
-  const rows = [...active.map(goal => ({ goal })), ...received];
+  const rows = active.map(goal => ({ goal }));
   const filters = ['All resolutions', ...Object.keys(categories)];
   get('filters').replaceChildren(...filters.map(name => {
     const button = element('button', 'filter');
@@ -278,7 +284,7 @@ function render() {
     cell.className = 'empty';
     cell.textContent = 'No resolutions in this view.';
   }
-  for (const { goal, username } of visible) {
+  for (const { goal } of visible) {
     const row = body.insertRow();
     row.setAttribute('role', 'row');
     const heading = element('th');
@@ -287,40 +293,18 @@ function render() {
     const [tone, tint] = categories[goal.category] || categories.Personal;
     heading.style.setProperty('--tone', tone);
     heading.style.setProperty('--tint', tint);
-    const title = username ? element('strong', 'goal-link', goal.title) : element('button', 'goal-link', goal.title);
-    if (!username) {
-      title.type = 'button';
-      title.setAttribute('aria-label', 'Edit ' + goal.title);
-      title.onclick = () => openGoal(goal);
-    }
+    const title = element('button', 'goal-link', goal.title);
+    title.type = 'button';
+    title.setAttribute('aria-label', 'Edit ' + goal.title);
+    title.onclick = () => openGoal(goal);
     const tag = element('span', 'tag');
     if (categories[goal.category]) tag.append(icon(goal.category), document.createTextNode(goal.category));
     heading.append(title);
     if (tag.childNodes.length) heading.append(tag);
     heading.append(element('span', 'duration', durations[goal.duration]), element('span', 'schedule', repeatLabel(goal)));
-    if (username) {
-      heading.append(element('span', 'goal-sharing', 'Shared by @' + username));
-    } else {
-      const recipients = weeklyShares.outgoing.filter(share => share.goal === goal.id);
-      const accepted = recipients.filter(share => share.accepted).map(share => '@' + share.username);
-      const pending = recipients.filter(share => !share.accepted).map(share => '@' + share.username);
-      if (accepted.length) heading.append(element('span', 'goal-sharing', 'Shared with ' + accepted.join(', ')));
-      if (pending.length) heading.append(element('span', 'goal-sharing', 'Awaiting acceptance from ' + pending.join(', ')));
-      const visibility = element('input');
-      visibility.type = 'checkbox';
-      visibility.setAttribute('role', 'switch');
-      visibility.setAttribute('aria-label', 'Private: ' + goal.title);
-      visibility.checked = goal.friendsVisible === false;
-      visibility.onchange = () => {
-        goal.friendsVisible = !visibility.checked;
-        save();
-      };
-      const label = element('label', 'goal-visibility');
-      label.append(visibility, document.createTextNode('Private'));
-      heading.append(label);
-    }
+    heading.append(visibilityToggle(goal));
     row.append(heading);
-    const end = username ? goal.end : endDate(goal);
+    const end = endDate(goal);
     dates.forEach((date, index) => {
       const cell = row.insertCell();
       cell.setAttribute('role', 'cell');
@@ -330,18 +314,9 @@ function render() {
       dayLabel.append(element('strong', '', days[index].getDate()));
       cell.append(dayLabel);
       const key = occurrenceKey(goal, days[index], end);
-      if (date < goal.start || date > end || (username &&
-          (!key || (goal.repeat === 'flex' && date !== (key < goal.start ? goal.start : key))))) {
+      if (date < goal.start || date > end) {
         cell.classList.add('inactive');
         cell.append(element('span', 'inactive-day', '—'));
-        return;
-      }
-      if (username) {
-        cell.classList.add('shared-day');
-        const marker = element('span', '', '•');
-        marker.setAttribute('role', 'img');
-        marker.setAttribute('aria-label', 'Scheduled');
-        cell.append(marker);
         return;
       }
       const mondayKey = dates[0];
@@ -366,6 +341,133 @@ function render() {
     });
   }
 }
+
+function visibilityToggle(goal) {
+  const visibility = element('input');
+  visibility.type = 'checkbox';
+  visibility.setAttribute('role', 'switch');
+  visibility.setAttribute('aria-label', 'Private: ' + goal.title);
+  visibility.checked = goal.friendsVisible === false;
+  visibility.onchange = () => {
+    goal.friendsVisible = !visibility.checked;
+    save();
+  };
+  const label = element('label', 'goal-visibility');
+  label.append(visibility, document.createTextNode('Private'));
+  return label;
+}
+
+function renderChallenges() {
+  const section = get('challenge-check-ins');
+  section.hidden = !email;
+  if (!email) return;
+  const monday = addDays(weekFor(new Date()), challengeOffset * 7);
+  const week = dateKey(monday);
+  const sunday = addDays(monday, 6);
+  get('challenge-week').textContent = weekFormat.formatRange(monday, sunday);
+  const own = new Map();
+  for (const share of weeklyShares.outgoing) {
+    if (!own.has(share.goal)) own.set(share.goal, []);
+    own.get(share.goal).push(share);
+  }
+  const challenges = [
+    ...tracker.goals.filter(goal => goal?.challenge || own.has(goal?.id)).map(goal => ({
+      goal, checks: tracker.checks[goal.id],
+      detail: own.get(goal.id)?.map(share => '@' + share.username + (share.accepted ? '' : ' (invited)')).join(', ') || 'No participants yet.',
+      peers: own.get(goal.id)?.filter(share => share.accepted) || [],
+    })),
+    ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks }) => ({
+      goal, owner, checks, detail: 'Hosted by @' + username, peers: [{ username, checks: hostChecks }],
+    })),
+  ];
+  const cards = challenges.map(({ goal, owner, checks, detail, peers }) => {
+    const card = element('article', 'challenge-card');
+    const header = element('div', 'friend-resolutions-header');
+    const name = element('h4', '', goal.title);
+    const actions = element('div', 'friend-buttons');
+    if (owner === undefined) {
+      const edit = element('button', 'button outline', 'Edit');
+      edit.type = 'button';
+      edit.onclick = () => openGoal(goal);
+      actions.append(edit, visibilityToggle(goal));
+    }
+    const leave = element('button', 'button outline', 'Leave');
+    leave.type = 'button';
+    leave.setAttribute('aria-label', 'Leave ' + goal.title);
+    leave.onclick = async () => {
+      if (!confirm('Leave “' + goal.title + '”?')) return;
+      leave.disabled = true;
+      try { await leaveSharedResolution(goal.id, owner); }
+      catch (error) { get('challenge-status').textContent = error.message; }
+      finally { leave.disabled = false; }
+    };
+    actions.append(leave);
+    header.append(name, actions);
+    const total = element('p', 'challenge-progress');
+    const summary = current => progressText(trackerStats({ goals: [goal], checks: { [goal.id]: current } }, monday, sunday));
+    const updateTotal = current => {
+      total.textContent = 'You · ' + summary(current);
+    };
+    updateTotal(checks);
+    card.append(header, element('p', '', detail), total);
+    const days = element('div', 'challenge-days');
+    const end = endDate(goal);
+    for (let index = 0; index < 7; index++) {
+      const date = addDays(monday, index);
+      const day = dateKey(date);
+      const label = element('label', '', weekdayFormat.format(date) + ' ' + date.getDate());
+      const input = element('input');
+      input.type = 'checkbox';
+      input.checked = checkInCount(checks, day, week) > 0;
+      input.disabled = day < goal.start || day > end;
+      input.setAttribute('aria-label', goal.title + ', ' + weekFormat.format(date));
+      input.onchange = async () => {
+        if (owner === undefined) {
+          tracker.checks[goal.id] ??= {};
+          setCheckInCount(tracker.checks[goal.id], day, week, Number(input.checked));
+          updateTotal(tracker.checks[goal.id]);
+          save();
+          return;
+        }
+        if (weeklyShareAnswering) {
+          input.checked = !input.checked;
+          return;
+        }
+        const request = Symbol();
+        weeklyShareRequest = request;
+        weeklyShareAnswering = true;
+        get('challenge-status').textContent = '';
+        input.disabled = true;
+        try {
+          const result = await api('friends/challenge-check', { owner, goal: goal.id, day, checked: input.checked }, accountHeader());
+          if (weeklyShareRequest !== request) return;
+          applyWeeklyShares(result);
+          updateTotal(result.received.find(item => item.owner === owner && item.goal.id === goal.id)?.checks);
+          if (!input.isConnected && plannerTab === 'friend-resolutions') renderChallenges();
+        } catch (error) {
+          if (weeklyShareRequest !== request) return;
+          input.checked = !input.checked;
+          get('challenge-status').textContent = error.message;
+        } finally {
+          if (weeklyShareRequest === request) {
+            weeklyShareRequest = undefined;
+            weeklyShareAnswering = false;
+            input.disabled = false;
+          }
+        }
+      };
+      label.append(input);
+      days.append(label);
+    }
+    card.append(days);
+    for (const peer of peers) card.append(element('p', '', '@' + peer.username + ' · ' + summary(peer.checks)));
+    return card;
+  });
+  get('challenge-list').replaceChildren(...(cards.length ? cards : [element('p', '', 'No shared challenges yet.')]));
+}
+
+get('challenge-previous').onclick = () => { challengeOffset--; renderChallenges(); };
+get('challenge-next').onclick = () => { challengeOffset++; renderChallenges(); };
 
 function renderResolutionInvitations() {
   const section = get('resolution-invitations');
@@ -392,7 +494,6 @@ function renderResolutionInvitations() {
           if (weeklyShareRequest !== request) return;
           applyWeeklyShares(result);
           render();
-          if (accept && plannerTab === 'friend-resolutions') friendsUI.showNewResolution(invite.owner);
         } catch (error) {
           if (weeklyShareRequest === request) status.textContent = error.message;
         } finally {
@@ -412,9 +513,15 @@ function renderResolutionInvitations() {
 
 function applyWeeklyShares(result) {
   weeklyShares = result;
+  weeklySharesReady = true;
   for (const id of result.removed || []) removeGoalFromTracker(id);
   const current = new Set(tracker.goals.map(goal => goal?.id));
-  tracker.goals.push(...(result.retained || []).filter(goal => !current.has(goal.id)));
+  for (const goal of result.retained || []) {
+    if (current.has(goal.id)) continue;
+    tracker.goals.push(goal);
+    const checks = result.retainedChecks?.[goal.id];
+    if (checks) tracker.checks[goal.id] = checks;
+  }
   updateGoalRemovalLabel();
 }
 
@@ -424,7 +531,7 @@ async function refreshWeeklyShares() {
   weeklyShareRequest = request;
   try {
     const result = await api('friends/weekly-shares', undefined, accountHeader());
-    if (weeklyShareRequest !== request || JSON.stringify(result) === JSON.stringify(weeklyShares)) return;
+    if (weeklyShareRequest !== request || (weeklySharesReady && JSON.stringify(result) === JSON.stringify(weeklyShares))) return;
     applyWeeklyShares(result);
     if (['check-in', 'friend-resolutions'].includes(plannerTab)) render();
   } catch (error) {
@@ -432,6 +539,7 @@ async function refreshWeeklyShares() {
       weeklyShares = emptyWeeklyShares;
       if (['check-in', 'friend-resolutions'].includes(plannerTab)) render();
     }
+    if (weeklyShareRequest === request && !weeklySharesReady) get('status').textContent = error.message;
   } finally {
     if (weeklyShareRequest === request) weeklyShareRequest = undefined;
   }
@@ -553,7 +661,7 @@ goalForm.onsubmit = async event => {
       tracker = result.tracker;
       get('goal-dialog').close();
       render();
-      friendsUI.showNewResolution(recipients[0]);
+      void refreshWeeklyShares();
     } catch (error) {
       errorStatus.textContent = error.message;
     } finally {
@@ -561,14 +669,15 @@ goalForm.onsubmit = async event => {
     }
     return;
   }
-  if (editingId) tracker.goals = tracker.goals.map(item => item.id === editingId ? { ...goal, friendsVisible: item.friendsVisible } : item);
+  if (editingId) tracker.goals = tracker.goals.map(item => item.id === editingId ? { ...goal, friendsVisible: item.friendsVisible, challenge: item.challenge } : item);
   else tracker.goals.push(goal);
   save();
   get('goal-dialog').close();
   render();
 };
 function updateGoalRemovalLabel() {
-  get('delete').textContent = weeklyShares.outgoing.some(share => share.goal === editingId)
+  get('delete').textContent = tracker.goals.some(goal => goal?.id === editingId && goal.challenge) ||
+    weeklyShares.outgoing.some(share => share.goal === editingId)
     ? 'Leave shared resolution' : 'Delete';
 }
 
@@ -596,7 +705,8 @@ async function leaveSharedResolution(id, owner) {
 
 get('delete').onclick = async () => {
   const id = editingId;
-  const shared = weeklyShares.outgoing.some(share => share.goal === id);
+  const shared = tracker.goals.some(goal => goal?.id === id && goal.challenge) ||
+    weeklyShares.outgoing.some(share => share.goal === id);
   const text = shared ? 'Leave this shared resolution? Other participants can keep it.' : 'Delete this resolution and its check-ins?';
   if (!confirm(text)) return;
   const account = email;
@@ -701,12 +811,14 @@ function applySession(session) {
   email = session.email || '';
   tracker = session.tracker || guestTracker();
   weeklyShares = emptyWeeklyShares;
+  weeklySharesReady = false;
   weeklyShareRequest = undefined;
   weeklyShareAnswering = false;
   get('resolution-invite-status').textContent = '';
   applyTheme(email ? session.theme : guestTheme);
   resetCalendar();
   offset = 0;
+  challengeOffset = 0;
   category = 'All resolutions';
   render();
   void refreshWeeklyShares();
@@ -757,7 +869,7 @@ accountForm.onsubmit = async event => {
 
 const calendarPanel = get('calendar');
 const friendsUI = createFriendsUI({
-  api, get, accountHeader, leaveSharedResolution, showNotifications,
+  api, get, accountHeader, onSharingChanged: refreshWeeklyShares, showNotifications,
   chatFriend: Number(chatLink?.[1]),
   openFriendResolution(friends, selected) { openGoal(undefined, friends, selected); },
   openSignIn() {
@@ -814,7 +926,6 @@ function openFriendNotification(type, sender) {
     get('chat-tab').focus();
   } else if (type === 'resolutions') {
     get('friend-resolutions-tab').click();
-    friendsUI.showNewResolution(sender);
     get('friend-resolutions-tab').focus();
   } else {
     get('chat-tab').click();
@@ -901,6 +1012,7 @@ plannerTabs.forEach((tab, index) => {
 let activityAccount;
 let activityRequest;
 let renderedActivity;
+let activityHistory = {};
 let kudosWrites = new Set();
 
 function showActivity(visible) {
@@ -912,6 +1024,7 @@ function showActivity(visible) {
   renderedActivity = undefined;
   kudosWrites = new Set();
   get('activity-list').replaceChildren();
+  resetActivityHistory();
   get('activity-leaderboard').hidden = true;
   get('activity-week').textContent = '';
   get('activity-kudos-status').textContent = '';
@@ -971,6 +1084,88 @@ function kudosButton(friend, goal, week) {
   return button;
 }
 
+function activitySections(activity, received, week, historical = false) {
+  const sections = activity.map(({ id, username, goals }) => {
+    if (historical) goals = goals.filter(goal => goal.planned || goal.logged || goal.kudos);
+    if (historical && !goals.length) return null;
+    const section = element('section', 'friend-resolutions');
+    section.append(element('h3', '', '@' + username));
+    const list = element('ul', 'friends-list');
+    for (const goal of goals) {
+      const row = element('li', 'activity-resolution');
+      const actions = element('div', 'activity-resolution-actions');
+      actions.append(element('span', '', progressText(goal)), kudosButton(id, goal, week));
+      row.append(element('strong', '', goal.title), actions);
+      if (goal.planned) {
+        const bar = element('progress');
+        bar.max = goal.planned;
+        bar.value = goal.done;
+        bar.setAttribute('aria-label', goal.title + ' weekly progress');
+        row.append(bar);
+      }
+      list.append(row);
+    }
+    section.append(goals.length ? list : element('p', '', 'No visible resolutions.'));
+    return section;
+  }).filter(Boolean);
+  if (received?.length) {
+    const section = element('section', 'friend-resolutions');
+    const list = element('ul', 'friends-list');
+    for (const goal of received) {
+      const row = element('li');
+      row.append(element('strong', '', goal.title), element('span', '', '♥ ' + goal.kudos));
+      list.append(row);
+    }
+    section.append(element('h3', '', 'Kudos you received'), list);
+    sections.unshift(section);
+  }
+  return sections;
+}
+
+function resetActivityHistory(state = {}) {
+  activityHistory = state;
+  get('activity-history').replaceChildren();
+  get('activity-history-status').textContent = '';
+  const earlier = get('activity-earlier');
+  earlier.hidden = !state.earliest || state.next < state.earliest;
+  earlier.disabled = false;
+}
+
+async function loadEarlierActivity() {
+  const state = activityHistory;
+  const button = get('activity-earlier');
+  if (!activityAccount || button.hidden || button.disabled) return;
+  button.disabled = true;
+  const status = get('activity-history-status');
+  status.textContent = '';
+  try {
+    const week = state.next;
+    const query = new URLSearchParams({ week });
+    const { activity, received } = await api('friends/activity?' + query, undefined, accountHeader());
+    if (state !== activityHistory) return;
+    const monday = parseDate(week);
+    const section = element('section', 'activity-history-week');
+    section.append(element('h3', '', weekFormat.formatRange(monday, addDays(monday, 6))));
+    const entries = activitySections(activity, received, week, true);
+    section.append(...(entries.length ? entries : [element('p', '', 'No activity this week.')]));
+    get('activity-history').append(section);
+    state.next = dateKey(addDays(monday, -7));
+    button.hidden = state.next < state.earliest;
+  } catch (error) {
+    if (state === activityHistory) status.textContent = error.message;
+  } finally {
+    if (state === activityHistory) button.disabled = false;
+  }
+}
+
+get('activity-earlier').onclick = loadEarlierActivity;
+if ('IntersectionObserver' in window) {
+  const olderWeeks = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) void loadEarlierActivity();
+  });
+  olderWeeks.observe(get('activity-earlier'));
+}
+
 async function refreshActivity() {
   if (!activityAccount || document.hidden || activityRequest || kudosWrites.size) return;
   const monday = weekFor(new Date());
@@ -979,51 +1174,25 @@ async function refreshActivity() {
   const request = api('friends/activity?' + query, undefined, accountHeader());
   activityRequest = request;
   try {
-    const { activity, received } = await request;
+    const { activity, received, earliest } = await request;
     if (activityRequest !== request) return;
-    const snapshot = JSON.stringify([week, activity, received]);
+    const snapshot = JSON.stringify([week, activity, received, earliest]);
     if (snapshot === renderedActivity) return;
     renderedActivity = snapshot;
     get('activity-week').textContent = rangeFormat.format(monday) + ' – ' + weekFormat.format(addDays(monday, 6));
     get('activity-status').textContent = activity.length ? '' : 'No friends yet. Use Add friend to get started.';
     drawLeaderboard(activity);
-    const sections = activity.map(({ id, username, goals }) => {
-      const section = element('section', 'friend-resolutions');
-      section.append(element('h3', '', '@' + username));
-      const list = element('ul', 'friends-list');
-      for (const goal of goals) {
-        const row = element('li', 'activity-resolution');
-        const actions = element('div', 'activity-resolution-actions');
-        actions.append(element('span', '', progressText(goal)), kudosButton(id, goal, week));
-        row.append(element('strong', '', goal.title), actions);
-        if (goal.planned) {
-          const bar = element('progress');
-          bar.max = goal.planned;
-          bar.value = goal.done;
-          bar.setAttribute('aria-label', goal.title + ' weekly progress');
-          row.append(bar);
-        }
-        list.append(row);
-      }
-      section.append(goals.length ? list : element('p', '', 'No visible resolutions.'));
-      return section;
-    });
-    if (received?.length) {
-      const section = element('section', 'friend-resolutions');
-      const list = element('ul', 'friends-list');
-      for (const goal of received) {
-        const row = element('li');
-        row.append(element('strong', '', goal.title), element('span', '', '♥ ' + goal.kudos));
-        list.append(row);
-      }
-      section.append(element('h3', '', 'Kudos you received'), list);
-      sections.unshift(section);
+    get('activity-list').replaceChildren(...activitySections(activity, received, week));
+    const access = JSON.stringify(activity.map(friend => [friend.id, friend.goals.map(goal => goal.id)]));
+    if (activityHistory.week !== week || activityHistory.access !== access || activityHistory.earliest !== earliest) {
+      resetActivityHistory({ week, access, earliest, next: dateKey(addDays(monday, -7)) });
+      if (!get('activity-earlier').hidden) void loadEarlierActivity();
     }
-    get('activity-list').replaceChildren(...sections);
   } catch (error) {
     if (activityRequest !== request) return;
     renderedActivity = undefined;
     get('activity-list').replaceChildren();
+    resetActivityHistory();
     get('activity-leaderboard').hidden = true;
     get('activity-status').textContent = error.message;
   } finally {
