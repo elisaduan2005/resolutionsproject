@@ -389,6 +389,12 @@ createServer(async (req, res) => {
       const { status, body } = await friends.list(account.id, invite);
       return json(res, status, body);
     }
+    if (req.method === 'GET' && path === '/api/friends/activity') {
+      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see your friends’ activity.' });
+      const week = new URL(req.url, 'http://localhost').searchParams.get('week');
+      const { status, body } = await friends.activity(account.id, week);
+      return json(res, status, body);
+    }
     if (req.method === 'GET' && path === '/api/friends/resolutions') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see shared resolutions.' });
       const parameters = new URL(req.url, 'http://localhost').searchParams;

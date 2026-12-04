@@ -196,12 +196,34 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     });
   }
 
+  const visibleTracker = tracker => ({
+    goals: tracker.goals.filter(goal => goal?.friendsVisible !== false),
+    checks: tracker.checks,
+  });
+
+  async function activity(account, week) {
+    if (!resolutionDate(week) || parseDate(week).getDay() !== 1) return error(400, 'Choose a valid week.');
+    const start = parseDate(week);
+    const end = addDays(start, 6);
+    const { body } = await list(account);
+    const activity = [];
+    for (const { id, username } of body.friends) {
+      const tracker = visibleTracker(await trackerFor(id));
+      const goals = tracker.goals.filter(goal => typeof goal?.id === 'string' && typeof goal.title === 'string').map(goal => {
+        const { planned, done, logged } = trackerStats({ goals: [goal], checks: tracker.checks }, start, end);
+        return { title: goal.title, planned, done, logged };
+      });
+      activity.push({ username, goals });
+    }
+    return ok({ activity });
+  }
+
   async function sharedResolutions(account, other, week) {
     if (!await canShare(account, other)) return error(404, 'Choose an accepted friend.');
     const outgoing = await shares.all(account, other);
     const received = new Set((await shares.all(other, account)).filter(row => row.accepted).map(row => row.goal));
     const ownTracker = await trackerFor(account);
-    const friendTracker = received.size ? await trackerFor(other) : { goals: [] };
+    const friendTracker = received.size ? visibleTracker(await trackerFor(other)) : { goals: [] };
     let progress;
     if (week != null) {
       if (!resolutionDate(week) || parseDate(week).getDay() !== 1) return error(400, 'Choose a valid week.');
@@ -235,7 +257,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const goalsByOwner = new Map();
     for (const row of await incomingShares.all(account)) {
       if (!goalsByOwner.has(row.owner)) {
-        goalsByOwner.set(row.owner, new Map(resolutions(await trackerFor(row.owner)).map(goal => [goal.id, goal])));
+        goalsByOwner.set(row.owner, new Map(resolutions(visibleTracker(await trackerFor(row.owner))).map(goal => [goal.id, goal])));
       }
       const goal = goalsByOwner.get(row.owner).get(row.goal);
       if (!goal) continue;
@@ -253,7 +275,8 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
 
   async function answerShare(account, data) {
     const { owner, goal, accept } = data;
-    if (!await canShare(account, owner) || typeof goal !== 'string' || typeof accept !== 'boolean') {
+    if (!await canShare(account, owner) || typeof goal !== 'string' || typeof accept !== 'boolean' ||
+        !visibleTracker(await trackerFor(owner)).goals.some(item => item?.id === goal)) {
       return error(404, 'This resolution invitation is no longer available.');
     }
     const changed = accept
@@ -278,7 +301,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     for (const { owner, recipient, goal } of sharesToPreserve) {
       if (!originals.has(owner)) originals.set(owner, await trackerFor(owner));
       const source = originals.get(owner).goals.find(item => item?.id === goal);
-      if (!source) continue;
+      if (!source || source.friendsVisible === false) continue;
       if (!updates.has(recipient)) updates.set(recipient, await trackerFor(recipient));
       const id = randomUUID();
       updates.get(recipient).goals.push({ ...source, id });
@@ -382,7 +405,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     for (const other of new Set(recipients)) {
       if (!await canShare(account, other)) return error(400, 'Choose at least one accepted friend.');
     }
-    const goal = { id, title: title.trim(), category, duration, start, repeat };
+    const goal = { id, title: title.trim(), category, duration, start, repeat, friendsVisible: true };
     if (duration === 'custom') goal.end = end;
     if (repeat === 'weekly') goal.weekday = String(weekday);
     if (repeat === 'custom') Object.assign(goal, { interval: String(interval), unit });
@@ -500,6 +523,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
 
   return {
     list: (...args) => db.transaction(() => list(...args), 'read'),
+    activity: (...args) => db.transaction(() => activity(...args), 'read'),
     update: (...args) => db.transaction(() => update(...args)),
     sharedResolutions: (...args) => db.transaction(() => sharedResolutions(...args), 'read'),
     weeklyShares: (...args) => db.transaction(() => weeklyShares(...args), 'read'),

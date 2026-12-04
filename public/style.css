@@ -99,6 +99,12 @@ p{color:var(--muted)}
 .friend-form label,#friend-link-actions{width:100%}
 .friend-form p,#friend-dialog-status,#friends-status{font-size:13px;color:var(--muted)}
 #friends-status.friends-empty{margin-bottom:16px}
+#activity-week,#activity-status{color:var(--muted);font-size:13px}
+#activity-list{display:grid;gap:16px;margin-top:16px}
+.friends-list .activity-resolution{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+.activity-resolution progress{grid-column:1/-1;width:100%;accent-color:var(--accent)}
+.goal-visibility{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:12px}
+.goal-visibility input{margin:0;width:auto;accent-color:var(--accent)}
 #friend-link-actions .friend-buttons,#friend-link-actions p{margin-top:8px}
 #friend-link{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--wash);color:inherit;font:inherit;font-size:13px;resize:vertical}
 #account-invite-note,#join-invite-description,#join-invite-help,#join-invite-error{font-size:13px;margin-bottom:10px}
@@ -285,7 +291,7 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 @media(max-width:700px){
   .top-inner,.layout{padding-inline:12px}
   .button,.planner-tabs button,.view-switch button,.filter,.close,.friends-sidebar #friends-list button{min-height:44px}
-  .planner-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-inline:4px;gap:0}
+  .planner-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding-inline:4px;gap:0}
   .planner-tabs button{font-size:13px;padding-inline:4px}
   .planner-top{padding-inline:12px;flex-wrap:wrap;gap:8px}
   .week-controls .arrow{width:44px}

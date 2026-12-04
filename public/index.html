@@ -73,6 +73,7 @@
         <button id="check-in-tab" type="button" role="tab" aria-selected="true" aria-controls="check-in">Weekly check-in</button>
         <button id="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="chat" tabindex="-1">Chat</button>
         <button id="friend-resolutions-tab" type="button" role="tab" aria-selected="false" aria-controls="friend-resolutions" tabindex="-1">Friend resolutions</button>
+        <button id="activity-tab" type="button" role="tab" aria-selected="false" aria-controls="activity" tabindex="-1">Activity</button>
         <button id="calendar-tab" type="button" role="tab" aria-selected="false" aria-controls="calendar" tabindex="-1">Google Calendar</button>
       </div>
       <div id="planner-controls" class="planner-top">
@@ -172,6 +173,12 @@
         </div>
       </section>
       <section id="friend-resolutions" role="tabpanel" aria-labelledby="friend-resolutions-tab" hidden></section>
+      <section id="activity" class="friends" role="tabpanel" aria-labelledby="activity-tab" hidden>
+        <h2>Friends’ weekly activity</h2>
+        <p id="activity-week"></p>
+        <p id="activity-status" role="status"></p>
+        <div id="activity-list"></div>
+      </section>
     </section>
   </div>
   <p id="status" role="status"></p>
