@@ -14,8 +14,12 @@ const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI } = process.
 const onRender = process.env.RENDER === 'true';
 const googleEnabled = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
 const requireHttps = onRender || process.env.COOKIE_SECURE === '1';
+const renderOrigin = onRender && process.env.RENDER_EXTERNAL_URL;
+const defaultGoogleRedirect = renderOrigin
+  ? new URL('/auth/google/callback', renderOrigin).href
+  : 'http://localhost:3000/auth/google/callback';
 const googleRedirect = googleEnabled
-  ? oauthRedirect(GOOGLE_REDIRECT_URI || 'http://localhost:3000/auth/google/callback', requireHttps).href
+  ? oauthRedirect(GOOGLE_REDIRECT_URI || defaultGoogleRedirect, requireHttps).href
   : '';
 const secure = requireHttps || googleRedirect.startsWith('https:');
 const securityHeaders = browserHeaders(secure);

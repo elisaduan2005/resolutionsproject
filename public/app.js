@@ -748,7 +748,7 @@ const friendsUI = createFriendsUI({
   },
 });
 if (friendsUI.hasInvite()) plannerTab = 'check-in';
-const plannerTabs = [get('check-in-tab'), get('calendar-tab'), get('chat-tab'), get('friend-resolutions-tab')];
+const plannerTabs = [...document.querySelectorAll('.planner-tabs [role="tab"]')];
 plannerTabs.forEach((tab, index) => {
   tab.onclick = () => {
     plannerTab = tab.getAttribute('aria-controls');

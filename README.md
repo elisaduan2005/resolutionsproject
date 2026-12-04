@@ -49,13 +49,13 @@ Open **Theme** in the header to choose a pastel palette. Each account starts in 
 
 In the same Google Cloud project used for Google sign-in, [enable the Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com). In Google Auth Platform under **Data Access**, add the `https://www.googleapis.com/auth/calendar.events.owned.readonly` scope. The connection uses the same OAuth client and callback URL as Google sign-in.
 
-Sign in to Resolve with either sign-in method, open the **Google Calendar** tab next to **Weekly check-in**, and click **Connect Google Calendar**. Choose the Google account whose primary calendar you want to see. The calendar shows up to 50 events for the selected Monday through Sunday, including all-day events and timed blocks. It checks for changes every minute while the tab is active and refreshes when you return. Each Resolve account has its own read-only connection.
+Sign in to Resolve with either sign-in method, open the last planner tab, **Google Calendar**, and click **Connect Google Calendar**. Choose the Google account whose primary calendar you want to see. The calendar shows up to 50 events for the selected Monday through Sunday, including all-day events and timed blocks. It checks for changes every minute while the tab is active and refreshes when you return. Each Resolve account has its own read-only connection.
 
 To send your schedule to Google Calendar, add `https://www.googleapis.com/auth/calendar.app.created` under **Data Access** in Google Auth Platform. In Resolve's **Google Calendar** tab, turn on **Sync to Google Calendar** and approve the Google prompt. Resolve creates a secondary **Resolve** calendar in the Google account you choose. While sync is on and the Resolve server is running, changes to your scheduled resolutions are sent automatically. Flexible weekly resolutions appear on the first eligible day of their week, and check-in completion is tracked in Resolve.
 
 Turn the switch off to pause updates. Events already sent to Google Calendar remain there. Incoming calendar events and outgoing sync have separate permissions.
 
-External Google OAuth apps in **Testing** issue Calendar refresh tokens that expire after seven days, at which point you can reconnect. For a public rollout, review [Google's Calendar authorization and verification requirements](https://developers.google.com/workspace/calendar/api/auth). Changing the OAuth client secret requires calendar users to reconnect.
+External Google OAuth apps in **Testing** issue Calendar refresh tokens that expire after seven days, at which point you can reconnect. For public access, set the OAuth audience to **External** and publish the app **In production**. Complete Google verification for any Calendar scopes that require it so the unverified-app user cap does not block new users. [Google OAuth audience and publishing status](https://support.google.com/cloud/answer/15549945). Changing the OAuth client secret requires calendar users to reconnect.
 
 ## Friends
 
@@ -87,7 +87,7 @@ Resolve checks for reminders once a minute while the server is running. If the h
 
 Create a **Free Web Service** from the GitHub repository using the Node runtime and the `main` branch. Set the build command to `npm ci` and the start command to `npm start`. In the service’s **Environment** tab, set `HOST=0.0.0.0` and `COOKIE_SECURE=1`.
 
-To enable Google sign-in on the deployed app, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Render’s **Environment** tab. Set `GOOGLE_REDIRECT_URI` to `https://resolutionsproject.onrender.com/auth/google/callback` and register that same URL under **Authorized redirect URIs** for the matching OAuth client in Google Cloud. Use **Save and deploy**, then test **Continue with Google** from the live site.
+To enable Google sign-in on the deployed app, add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Render’s **Environment** tab. Set `GOOGLE_REDIRECT_URI` to `https://resolutionsproject.onrender.com/auth/google/callback` and register that same URL under **Authorized redirect URIs** for the matching OAuth client in Google Cloud. Render's public URL supplies the callback origin when `GOOGLE_REDIRECT_URI` is unset. Use **Save and deploy**, then test **Sync to Google Calendar** with a Google account outside the project's test-user list. Add a scheduled resolution and verify that it appears in the **Resolve** calendar.
 
 Render uses HTTPS-only session cookies. Existing hosted users may need to sign in again after the cookie name changes. If Google Safe Browsing flags the site, check [Search Console’s Security Issues report](https://support.google.com/webmasters/answer/9044101) for affected URLs. After deploying and confirming the fix on those URLs, request a review in that report.
 
