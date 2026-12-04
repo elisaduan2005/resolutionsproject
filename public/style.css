@@ -112,6 +112,8 @@ p{color:var(--muted)}
 .activity-leaderboard{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--wash)}
 .activity-leaderboard h3{margin:0 0 4px}
 .activity-leaderboard p,#activity-week,#activity-status,#activity-kudos-status{color:var(--muted);font-size:13px}
+#activity-week{margin-top:4px}
+#activity-week:not(:empty) + #activity-status:not(:empty){margin-top:14px}
 .activity-leaderboard ol{list-style:none;padding:0;margin:8px 0 0}
 .activity-leaderboard li{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;gap:5px;align-items:center;padding:6px 0;overflow-wrap:anywhere}
 .activity-leaderboard li + li{border-top:1px solid var(--line)}
