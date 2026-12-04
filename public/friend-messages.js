@@ -25,7 +25,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   function drawBadge(result = {}) {
     const alerts = [
       result.unread && 'Unread message',
-      result.resolutions?.length && 'New shared resolution',
+      result.resolutions?.length && 'New challenge invitation',
       result.requests?.length && 'New friend request',
     ].filter(Boolean);
     const icon = alerts.length ? '/favicon-unread.png' : '/favicon.png';

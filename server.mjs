@@ -84,6 +84,7 @@ const json = (res, status, data, headers = {}) => {
 
 const limited = (res, seconds) => json(res, 429, { error: 'Too many sign-in attempts. Try again later.' }, { 'Retry-After': String(seconds) });
 const calendarScope = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
+const calendarConnectionScopes = calendarSyncScopes + ' ' + calendarScope;
 const calendarKey = googleEnabled ? scryptSync(GOOGLE_CLIENT_SECRET, 'resolve-calendar-credentials', 32) : null;
 
 function sealCalendarToken(token) {
@@ -212,7 +213,7 @@ async function googleAuth(req, res, url, previousToken) {
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authorize.search = new URLSearchParams({
       client_id: GOOGLE_CLIENT_ID, redirect_uri: googleRedirect, response_type: 'code',
-      scope: publishing ? calendarSyncScopes : connectingCalendar ? calendarScope : 'openid email',
+      scope: publishing ? calendarConnectionScopes : connectingCalendar ? calendarScope : 'openid email',
       state, prompt: connectingCalendar ? 'consent select_account' : 'select_account', code_challenge_method: 'S256',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     });
@@ -292,7 +293,7 @@ async function connectCalendar(res, code, flow, previousToken, cleared) {
     });
     if (!reply.ok) return failure();
     const { refresh_token: token, access_token: accessToken, scope } = await reply.json();
-    const required = publishing ? calendarSyncScopes : calendarScope;
+    const required = publishing ? calendarConnectionScopes : calendarScope;
     if (typeof token !== 'string' || !token || !required.split(' ').every(value => scope?.split(' ').includes(value))) return failure();
     let subject;
     if (publishing) {
@@ -304,14 +305,17 @@ async function connectCalendar(res, code, flow, previousToken, cleared) {
       ({ sub: subject } = await profile.json());
       if (typeof subject !== 'string' || !subject) return failure();
     }
-    const account = await activeAccount(flow.session);
-    if (!account || flow.expires <= Date.now()) return failure();
-    if (!(await db.prepare('DELETE FROM calendar_flows WHERE state = ?').run(flow.state)).changes) return failure();
-    if (publishing) await calendarSync.configure(account, subject, token);
-    else {
+    const connected = await db.transaction(async () => {
+      const account = await activeAccount(flow.session);
+      if (!account || flow.expires <= Date.now()) return false;
+      if (!(await db.prepare('DELETE FROM calendar_flows WHERE state = ?').run(flow.state)).changes) return false;
+      if (publishing) await calendarSync.configure(account, subject, token);
       await db.prepare('INSERT INTO calendar_connections VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET credential = excluded.credential')
         .run(account, sealCalendarToken(token));
-    }
+      return true;
+    });
+    if (!connected) return failure();
+    if (publishing) calendarSync.kick();
     return redirect(res, '/?calendar=1', [cleared]);
   } catch {
     return failure();
@@ -320,9 +324,17 @@ async function connectCalendar(res, code, flow, previousToken, cleared) {
   }
 }
 
+const calendarConnection = db.prepare('SELECT credential FROM calendar_connections WHERE account = ?');
+
+async function calendarIntegrationStatus(account) {
+  return {
+    ...await calendarSync.status(account),
+    connected: Boolean(await calendarConnection.get(account)),
+  };
+}
+
 async function calendarEvents(res, account, session, timeMin, timeMax) {
-  const connection = db.prepare('SELECT credential FROM calendar_connections WHERE account = ?');
-  const credential = (await connection.get(account.id))?.credential;
+  const credential = (await calendarConnection.get(account.id))?.credential;
   if (!googleEnabled || !credential) return json(res, 200, { connected: false });
   const reconnect = async () => {
     await db.prepare('DELETE FROM calendar_connections WHERE account = ? AND credential = ?').run(account.id, credential);
@@ -355,7 +367,7 @@ async function calendarEvents(res, account, session, timeMin, timeMax) {
       events.push(...items);
       page = nextPageToken;
     } while (page && events.length < 50);
-    if (await activeAccount(session) !== account.id || (await connection.get(account.id))?.credential !== credential) {
+    if (await activeAccount(session) !== account.id || (await calendarConnection.get(account.id))?.credential !== credential) {
       return json(res, 409, { error: 'The calendar connection changed. Resolve will try again.' });
     }
     return json(res, 200, { connected: true, events: events.slice(0, 50), more: Boolean(page || events.length > 50) });
@@ -424,7 +436,7 @@ createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/api/calendar/sync') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in again to manage calendar sync.' });
-      return json(res, 200, await calendarSync.status(account.id));
+      return json(res, 200, await calendarIntegrationStatus(account.id));
     }
     if (req.method === 'GET' && path === '/api/calendar') {
       if (!matchesAccount(req, account)) {
@@ -473,8 +485,9 @@ createServer(async (req, res) => {
       if (!data.enabled) {
         await db.prepare("DELETE FROM calendar_flows WHERE purpose = 'sync' AND session IN (SELECT token FROM sessions WHERE account = ?)").run(account.id);
       }
-      if (!await calendarSync.toggle(account.id, data.enabled)) return json(res, 200, { needsConsent: true });
-      return json(res, 200, await calendarSync.status(account.id));
+      if ((data.enabled && !await calendarConnection.get(account.id)) ||
+          !await calendarSync.toggle(account.id, data.enabled)) return json(res, 200, { needsConsent: true });
+      return json(res, 200, await calendarIntegrationStatus(account.id));
     }
     if (path === '/api/calendar/disconnect') {
       if (!account || account.email !== data.email || await activeAccount(hash(token)) !== account.id) {

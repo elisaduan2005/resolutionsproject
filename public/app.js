@@ -207,6 +207,7 @@ function render() {
   });
   showCalendarWeek(plannerTab === 'calendar' ? monday : null);
   friendsUI.show(friendsView ? plannerTab : '', email);
+  if (plannerTab === 'friend-resolutions') renderResolutionInvitations();
   showActivity(activityView);
   get('planner-heading').textContent = weekly ? 'Weekly check-in' : viewNames[view] + ' overview';
   get('progress-heading').textContent = viewNames[view] + ' progress';
@@ -234,7 +235,6 @@ function render() {
   flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
   get('progress-copy').textContent = progressText(progress);
   if (plannerTab !== 'check-in') return;
-  renderResolutionInvitations();
   if (!weekly) { renderOverview(start); return; }
   const received = weeklyShares.received.filter(({ goal }) => goal.start && goal.end && goal.start <= dates[6] && goal.end >= dates[0]);
   const rows = [...active.map(goal => ({ goal })), ...received];
@@ -373,12 +373,12 @@ function renderResolutionInvitations() {
   get('resolution-invite-list').replaceChildren(...weeklyShares.pending.map(invite => {
     const row = element('li');
     const label = element('div');
-    label.append(element('strong', '', invite.title), element('small', '', 'From @' + invite.username));
+    label.append(element('strong', '', invite.title), element('small', '', '@' + invite.username + ' invited you to join.'));
     const actions = element('div', 'friend-buttons');
     for (const accept of [true, false]) {
-      const button = element('button', accept ? 'button primary' : 'button outline', accept ? 'Accept' : 'Decline');
+      const button = element('button', accept ? 'button primary' : 'button outline', accept ? 'Join challenge' : 'Decline');
       button.type = 'button';
-      button.setAttribute('aria-label', (accept ? 'Accept ' : 'Decline ') + invite.title + ' from @' + invite.username);
+      button.setAttribute('aria-label', (accept ? 'Join ' : 'Decline ') + invite.title + ' from @' + invite.username);
       button.onclick = async () => {
         if (weeklyShareAnswering) return;
         weeklyShareAnswering = true;
@@ -392,6 +392,7 @@ function renderResolutionInvitations() {
           if (weeklyShareRequest !== request) return;
           applyWeeklyShares(result);
           render();
+          if (accept && plannerTab === 'friend-resolutions') friendsUI.showNewResolution(invite.owner);
         } catch (error) {
           if (weeklyShareRequest === request) status.textContent = error.message;
         } finally {
@@ -418,18 +419,18 @@ function applyWeeklyShares(result) {
 }
 
 async function refreshWeeklyShares() {
-  if (!email || plannerTab !== 'check-in' || weeklyShareRequest || document.hidden) return;
+  if (!email || !['check-in', 'friend-resolutions'].includes(plannerTab) || weeklyShareRequest || document.hidden) return;
   const request = Symbol();
   weeklyShareRequest = request;
   try {
     const result = await api('friends/weekly-shares', undefined, accountHeader());
     if (weeklyShareRequest !== request || JSON.stringify(result) === JSON.stringify(weeklyShares)) return;
     applyWeeklyShares(result);
-    if (plannerTab === 'check-in') render();
+    if (['check-in', 'friend-resolutions'].includes(plannerTab)) render();
   } catch (error) {
     if (weeklyShareRequest === request && error.status === 401) {
       weeklyShares = emptyWeeklyShares;
-      if (plannerTab === 'check-in') render();
+      if (['check-in', 'friend-resolutions'].includes(plannerTab)) render();
     }
   } finally {
     if (weeklyShareRequest === request) weeklyShareRequest = undefined;
@@ -467,7 +468,8 @@ function openGoal(goal, friends = [], selectedFriend) {
   goalForm.elements.title.setCustomValidity('');
   editingId = goal?.id || '';
   newFriendGoalId = friends.length ? crypto.randomUUID() : '';
-  get('goal-heading').textContent = goal ? 'Edit resolution' : newFriendGoalId ? 'New friend resolution' : 'New resolution';
+  get('goal-heading').textContent = goal ? 'Edit resolution' : newFriendGoalId ? 'Launch a challenge' : 'New resolution';
+  get('goal-submit').textContent = newFriendGoalId ? 'Send invitations' : 'Save resolution';
   get('goal-error').textContent = '';
   const choices = get('goal-friend-choices');
   choices.hidden = choices.disabled = !newFriendGoalId;
@@ -536,7 +538,7 @@ goalForm.onsubmit = async event => {
   if (newFriendGoalId) {
     const errorStatus = get('goal-error');
     if (!recipients.length) {
-      errorStatus.textContent = 'Choose at least one friend to share with.';
+      errorStatus.textContent = 'Invite at least one friend to join your challenge.';
       return;
     }
     const close = goalForm.querySelector('.close');
@@ -766,12 +768,12 @@ const friendsUI = createFriendsUI({
 const notificationList = get('friend-notification-list');
 const notificationTargets = [
   { type: 'messages', button: get('chat-tab'), title: 'New friend message', action: 'Open chat' },
-  { type: 'resolutions', button: get('check-in-tab'), title: 'New shared resolution', action: 'View invitation' },
+  { type: 'resolutions', button: get('friend-resolutions-tab'), title: 'New challenge invitation', action: 'View invitation' },
   { type: 'requests', button: get('chat-tab'), title: 'New friend request', action: 'View requests' },
 ];
 const notificationTabs = new Map([
   [get('chat-tab'), 'Chat'],
-  [get('check-in-tab'), 'Weekly check-in'],
+  [get('friend-resolutions-tab'), 'Shared resolutions'],
 ]);
 let notificationAccount = '';
 let seenNotifications = new Set();
@@ -811,9 +813,9 @@ function openFriendNotification(type, sender) {
     friendsUI.openChat(sender);
     get('chat-tab').focus();
   } else if (type === 'resolutions') {
-    view = 'week';
-    get('check-in-tab').click();
-    get('check-in-tab').focus();
+    get('friend-resolutions-tab').click();
+    friendsUI.showNewResolution(sender);
+    get('friend-resolutions-tab').focus();
   } else {
     get('chat-tab').click();
     get('chat-tab').focus();
@@ -861,7 +863,7 @@ function showNotifications(account, result) {
     action.type = 'button';
     action.onclick = () => {
       toast.remove();
-      openFriendNotification(event.type, event.sender);
+      openFriendNotification(event.type, event.sender ?? event.owner);
     };
     const close = element('button', 'friend-notification-close', '×');
     close.type = 'button';
@@ -1031,7 +1033,6 @@ async function refreshActivity() {
 setInterval(refreshActivity, 30_000);
 document.addEventListener('visibilitychange', refreshActivity);
 
-const calendarConnect = get('calendar-connect');
 const calendarStatus = get('calendar-status');
 const calendarGrid = get('calendar-grid');
 const calendarScroll = get('calendar-scroll');
@@ -1070,9 +1071,10 @@ function showSyncState(state) {
   syncToggle.disabled = false;
   syncStatus.textContent = state.error || (syncConsentError ? 'Google did not grant sync access. Turn sync on to try again.'
     : state.pending ? 'Syncing scheduled check-ins…'
+    : state.enabled && !state.connected ? 'Sync is on. Turn it off and back on to connect your Google events here.'
     : state.enabled ? 'Scheduled check-ins sync to your Resolve calendar.'
     : state.authorized ? 'Sync is off. Events already in Google Calendar stay there.'
-    : 'Adds scheduled check-ins as all-day events on a separate Resolve calendar.');
+    : 'Shows your Google events here and sends scheduled check-ins to a separate Resolve calendar.');
 }
 
 async function refreshSync() {
@@ -1197,8 +1199,6 @@ function drawCalendar(events) {
 }
 
 function showCalendar({ connected, events = [], more, expired }) {
-  calendarConnect.hidden = connected;
-  calendarConnect.textContent = expired ? 'Reconnect Google Calendar' : 'Connect Google Calendar';
   const reveal = connected && calendarScroll.hidden;
   calendarScroll.hidden = !connected;
   if (connected) {
@@ -1206,7 +1206,10 @@ function showCalendar({ connected, events = [], more, expired }) {
     if (reveal) calendarScroll.scrollTop = 8 * calendarGrid.querySelector('.calendar-hour').offsetHeight;
   } else calendarGrid.replaceChildren();
   if (connected) calendarError = '';
-  if (expired) calendarError = 'Calendar access expired. Reconnect to resume automatic refresh.';
+  if (expired) {
+    calendarError = 'Calendar access expired.';
+    void refreshSync();
+  }
   calendarStatus.textContent = calendarError || (connected
     ? more ? 'Showing the first 50 events.' : events.length ? '' : 'No events this week.'
     : '');
@@ -1224,7 +1227,6 @@ async function refreshCalendar() {
     if (error.status === 401) {
       calendarPaused = true;
       showCalendar({ connected: false });
-      calendarConnect.hidden = true;
     }
     calendarStatus.textContent = error.message;
   } finally {
@@ -1237,7 +1239,6 @@ function resetCalendar() {
   calendarRequest = undefined;
   calendarPaused = false;
   showCalendar({ connected: false });
-  calendarConnect.hidden = true;
   syncRequest = undefined;
   syncState = undefined;
   syncToggle.checked = false;
@@ -1252,7 +1253,6 @@ function showCalendarWeek(monday) {
     calendarWeek = undefined;
     calendarRequest = undefined;
     if (monday) {
-      calendarConnect.hidden = true;
       calendarStatus.textContent = email ? 'Google Calendar is unavailable on this server.' : 'Sign in to connect Google Calendar.';
     }
     return;
@@ -1273,15 +1273,6 @@ function showCalendarWeek(monday) {
   refreshSync();
 }
 
-calendarConnect.onclick = async () => {
-  calendarConnect.disabled = true;
-  try {
-    location.assign(await beginCalendarConsent('/auth/google/calendar', accountHeader()));
-  } catch (error) {
-    calendarStatus.textContent = error.message;
-    calendarConnect.disabled = false;
-  }
-};
 setInterval(refreshCalendar, 60_000);
 setInterval(refreshWeeklyShares, 30_000);
 document.addEventListener('visibilitychange', refreshWeeklyShares);

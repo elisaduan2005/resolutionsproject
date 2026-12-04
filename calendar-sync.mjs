@@ -93,7 +93,6 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
       subject = excluded.subject, credential = excluded.credential, enabled = 1,
       revision = revision + 1, retry_at = 0, error = NULL
     `).run(account, subject, sealCalendarToken(token));
-    kick();
   }
 
   async function toggle(account, turnOn) {

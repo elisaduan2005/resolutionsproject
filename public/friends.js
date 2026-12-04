@@ -37,6 +37,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   let refreshId = 0;
   let usernameEdited = false;
   let selectedFriend;
+  let sharedFriend;
   let shared;
   let shareRefreshId = 0;
   const messages = createFriendMessages({ api, get, accountHeader, showNotifications });
@@ -202,8 +203,10 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
 
   function draw() {
     get('friends-sign-in').hidden = Boolean(email);
-    const linkedFriend = active === 'chat' && state?.friends.find(friend => friend.id === chatFriend);
+    const preferredFriend = active === 'chat' ? chatFriend : active === 'friend-resolutions' ? sharedFriend : undefined;
+    const linkedFriend = state?.friends.find(friend => friend.id === preferredFriend);
     if (active === 'chat' && state) chatFriend = undefined;
+    if (active === 'friend-resolutions' && state) sharedFriend = undefined;
     selectFriend(linkedFriend || state?.friends.find(friend => friend.id === selectedFriend?.id) || state?.friends[0]);
     const incoming = get('friend-incoming');
     const outgoing = get('friend-outgoing');
@@ -269,6 +272,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       epoch++;
       refreshId++;
       state = undefined;
+      sharedFriend = undefined;
       dialog.close();
       inviteDialog.close();
       shareDialog.close();
@@ -464,8 +468,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   setInterval(() => { if (active && !document.hidden) void refresh(); }, 30_000);
   setInterval(() => { if (active && !document.hidden) void refreshSharing(); }, 5_000);
   function showNewResolution(friendId) {
-    const friend = state?.friends.find(item => item.id === friendId);
-    if (friend) selectFriend(friend);
+    sharedFriend = friendId;
+    if (state && active === 'friend-resolutions') draw();
     void refreshSharing();
   }
 

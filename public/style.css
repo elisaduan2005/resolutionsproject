@@ -87,7 +87,7 @@ p{color:var(--muted)}
 #friend-message-flag:empty{margin:0}
 .friend-message-compose textarea[aria-invalid=true]{border-color:#a02347}
 .friend-message-compose textarea{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;color:inherit;resize:vertical}
-.resolution-invitations{padding:12px 18px;background:var(--wash);border-top:1px solid var(--line)}
+.resolution-invitations{margin:16px 22px 0;padding:12px 14px;background:var(--wash);border:1px solid var(--line);border-radius:10px}
 .resolution-invitations h3{margin:0;font-size:15px}
 .resolution-invitations small,.goal-sharing{display:block;margin-top:4px;color:var(--muted);font-size:12px}
 .goal-sharing{color:var(--accent);overflow-wrap:anywhere}

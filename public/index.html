@@ -97,11 +97,6 @@
       <label class="jump-date">Jump to date <input id="jump-date" type="date"></label>
       </div>
       <div id="check-in" role="tabpanel" aria-labelledby="check-in-tab">
-        <section id="resolution-invitations" class="resolution-invitations" aria-labelledby="resolution-invitations-heading" hidden>
-          <h3 id="resolution-invitations-heading">Resolution invitations</h3>
-          <p id="resolution-invite-status" role="status"></p>
-          <ul id="resolution-invite-list" class="friends-list"></ul>
-        </section>
         <div class="grid-scroll"><table id="grid" role="table" aria-label="Weekly resolution check-ins"></table></div>
         <div id="overview" class="overview" hidden></div>
         <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off any day within the resolution’s dates. Each day counts once.</p>
@@ -109,10 +104,9 @@
       <section id="calendar" role="tabpanel" aria-labelledby="calendar-tab" hidden>
         <div class="calendar-actions">
           <p id="calendar-status" role="status"></p>
-          <button id="calendar-connect" class="button outline" type="button" hidden>Connect Google Calendar</button>
         </div>
         <div id="calendar-sync" class="calendar-sync" hidden>
-          <label><input id="calendar-sync-toggle" type="checkbox" role="switch" aria-describedby="calendar-sync-status" disabled> Sync to Google Calendar</label>
+          <label><input id="calendar-sync-toggle" type="checkbox" role="switch" aria-describedby="calendar-sync-status" disabled> Sync with Google Calendar</label>
           <p id="calendar-sync-status" role="status"></p>
         </div>
         <div id="calendar-scroll" class="calendar-scroll" role="region" aria-label="Weekly calendar grid" tabindex="0" hidden>
@@ -139,7 +133,7 @@
               <div class="friend-resolutions-header">
                 <h2 id="friend-resolutions-heading">Shared resolutions</h2>
                 <div class="friend-buttons">
-                  <button id="friend-new-resolution" class="button primary" type="button" hidden>New friend resolution</button>
+                  <button id="friend-new-resolution" class="button primary" type="button" hidden>Launch a challenge</button>
                   <button id="friend-share-resolutions" class="button outline" type="button" hidden>Manage sharing</button>
                 </div>
               </div>
@@ -176,7 +170,13 @@
           </div>
         </div>
       </section>
-      <section id="friend-resolutions" role="tabpanel" aria-labelledby="friend-resolutions-tab" hidden></section>
+      <section id="friend-resolutions" role="tabpanel" aria-labelledby="friend-resolutions-tab" hidden>
+        <section id="resolution-invitations" class="resolution-invitations" aria-labelledby="resolution-invitations-heading" hidden>
+          <h3 id="resolution-invitations-heading">Challenge invitations</h3>
+          <p id="resolution-invite-status" role="status"></p>
+          <ul id="resolution-invite-list" class="friends-list"></ul>
+        </section>
+      </section>
       <section id="activity" class="friends" role="tabpanel" aria-labelledby="activity-tab" hidden>
         <div class="activity-layout">
           <aside id="activity-leaderboard" class="activity-leaderboard" aria-labelledby="activity-leaderboard-heading" hidden>
@@ -241,7 +241,7 @@
       <label><input type="radio" name="weekday" value="6"><span>Saturday</span></label>
       <label><input type="radio" name="weekday" value="0"><span>Sunday</span></label>
     </fieldset>
-    <fieldset id="goal-friend-choices" class="friend-share-choices" hidden disabled><legend>Share with</legend></fieldset>
+    <fieldset id="goal-friend-choices" class="friend-share-choices" hidden disabled><legend>Invite friends</legend></fieldset>
     <p id="goal-error" role="alert"></p>
     <div class="dialog-actions"><button id="delete" class="button danger" type="button" hidden>Delete</button><button id="goal-submit" class="button primary" type="submit">Save resolution</button></div>
   </form>
