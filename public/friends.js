@@ -3,7 +3,7 @@ import { createFriendMessages } from './friend-messages.js';
 
 const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
 
-export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, leaveSharedResolution, chatFriend }) {
+export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, leaveSharedResolution, chatFriend, showNotifications }) {
   const storageKey = 'resolve-friend-invite';
   const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
   let invite = /^[a-f0-9]{48}$/.test(fragment || '') ? fragment : '';
@@ -39,7 +39,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   let selectedFriend;
   let shared;
   let shareRefreshId = 0;
-  const messages = createFriendMessages({ api, get, accountHeader });
+  const messages = createFriendMessages({ api, get, accountHeader, showNotifications });
 
   const create = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
   const call = (action, body) => api('friends/' + action, body, accountHeader());
@@ -469,5 +469,11 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     void refreshSharing();
   }
 
-  return { show, showNewResolution, promptInvite, hasInvite: () => Boolean(invite) };
+  function openChat(friendId) {
+    chatFriend = friendId;
+    get('chat-tab').click();
+    if (chatFriend && state) draw();
+  }
+
+  return { show, showNewResolution, openChat, promptInvite, hasInvite: () => Boolean(invite) };
 }

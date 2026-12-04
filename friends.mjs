@@ -104,7 +104,8 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     SELECT s.owner, s.goal, s.accepted, p.username FROM resolution_shares s
     JOIN friend_profiles p ON p.account = s.owner
     JOIN friendships f ON f.first_account = min(s.owner, s.recipient) AND f.second_account = max(s.owner, s.recipient)
-    WHERE s.recipient = ? AND f.accepted = 1 ORDER BY p.username, s.goal
+    WHERE s.recipient = ? AND f.accepted = 1 AND (? = 0 OR s.accepted = 0)
+    ORDER BY p.username, s.goal
   `);
 
   async function messages(account, other, before) {
@@ -120,16 +121,25 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   }
 
   const unreadMessages = db.prepare(`
-    SELECT 1 FROM friend_messages AS m
+    SELECT max(m.id) AS id, m.sender AS sender, p.username
+    FROM friend_messages AS m
     JOIN friendships AS f ON f.first_account = min(m.sender, m.recipient)
       AND f.second_account = max(m.sender, m.recipient) AND f.accepted = 1
+    JOIN friend_profiles AS p ON p.account = m.sender
     LEFT JOIN friend_message_reads AS r ON r.recipient = m.recipient AND r.sender = m.sender
     WHERE m.recipient = ? AND m.id > coalesce(r.through_id, 0)
-    LIMIT 1
+    GROUP BY m.sender, p.username ORDER BY id DESC
   `);
 
   async function unread(account) {
-    return ok({ unread: Boolean(await unreadMessages.get(account)) });
+    const messages = await unreadMessages.all(account);
+    const requests = await db.prepare(`
+      SELECT p.account AS sender, p.username FROM friendships AS f
+      JOIN friend_profiles AS p ON p.account = f.requester
+      WHERE (f.first_account = ? OR f.second_account = ?) AND f.accepted = 0 AND f.requester <> ?
+    `).all(account, account, account);
+    const { pending: resolutions } = await resolutionInvites(account, true);
+    return ok({ unread: Boolean(messages.length), messages, requests, resolutions });
   }
 
   async function markMessagesRead(account, { friend, through }) {
@@ -251,11 +261,11 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     });
   }
 
-  async function weeklyShares(account) {
+  async function resolutionInvites(account, pendingOnly = false) {
     const received = [];
     const pending = [];
     const goalsByOwner = new Map();
-    for (const row of await incomingShares.all(account)) {
+    for (const row of await incomingShares.all(account, Number(pendingOnly))) {
       if (!goalsByOwner.has(row.owner)) {
         goalsByOwner.set(row.owner, new Map(resolutions(visibleTracker(await trackerFor(row.owner))).map(goal => [goal.id, goal])));
       }
@@ -264,6 +274,11 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       if (row.accepted) received.push({ owner: row.owner, username: row.username, goal });
       else pending.push({ owner: row.owner, username: row.username, id: goal.id, title: goal.title });
     }
+    return { received, pending };
+  }
+
+  async function weeklyShares(account) {
+    const { received, pending } = await resolutionInvites(account);
     const changes = await personalChanges.all(account);
     const retained = new Set(changes.filter(row => !row.removed).map(row => row.goal));
     return ok({
@@ -528,7 +543,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     sharedResolutions: (...args) => db.transaction(() => sharedResolutions(...args), 'read'),
     weeklyShares: (...args) => db.transaction(() => weeklyShares(...args), 'read'),
     messages: (...args) => db.transaction(() => messages(...args), 'read'),
-    unread,
+    unread: (...args) => db.transaction(() => unread(...args), 'read'),
     savePersonalTracker,
   };
 }

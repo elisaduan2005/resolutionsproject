@@ -1,4 +1,4 @@
-export function createFriendMessages({ api, get, accountHeader }) {
+export function createFriendMessages({ api, get, accountHeader, showNotifications }) {
   const tabIcon = get('tab-icon');
   const pageTitle = document.title;
   const section = get('friend-messages');
@@ -22,10 +22,15 @@ export function createFriendMessages({ api, get, accountHeader }) {
   let badgeRequest;
   let readThrough = new Map();
 
-  function drawBadge(unread) {
-    const icon = unread ? '/favicon-unread.png' : '/favicon.png';
+  function drawBadge(result = {}) {
+    const alerts = [
+      result.unread && 'Unread message',
+      result.resolutions?.length && 'New shared resolution',
+      result.requests?.length && 'New friend request',
+    ].filter(Boolean);
+    const icon = alerts.length ? '/favicon-unread.png' : '/favicon.png';
     if (tabIcon.getAttribute('href') !== icon) tabIcon.href = icon;
-    document.title = unread ? 'Unread message · ' + pageTitle : pageTitle;
+    document.title = [...alerts, pageTitle].join(' · ');
   }
 
   async function refreshBadge() {
@@ -34,9 +39,15 @@ export function createFriendMessages({ api, get, accountHeader }) {
     badgeRequest = key;
     try {
       const result = await api('friends/unread-messages', undefined, accountHeader());
-      if (badgeRequest === key) drawBadge(result.unread);
+      if (badgeRequest === key) {
+        drawBadge(result);
+        showNotifications(account, result);
+      }
     } catch (error) {
-      if (badgeRequest === key && error.status === 401) drawBadge(false);
+      if (badgeRequest === key && error.status === 401) {
+        drawBadge();
+        showNotifications('', {});
+      }
     } finally {
       if (badgeRequest === key) badgeRequest = undefined;
     }
@@ -47,7 +58,8 @@ export function createFriendMessages({ api, get, accountHeader }) {
     account = email;
     badgeRequest = undefined;
     readThrough = new Map();
-    drawBadge(false);
+    drawBadge();
+    showNotifications(account, {});
     void refreshBadge();
   }
 

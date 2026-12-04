@@ -48,6 +48,15 @@ p{color:var(--muted)}
 .planner-tabs{display:flex;gap:8px;padding:0 16px;border-bottom:1px solid var(--line)}
 .planner-tabs button{background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:12px 8px;font-weight:700}
 .planner-tabs button[aria-selected=true]{border-color:var(--accent);color:var(--accent)}
+.planner-tabs button.has-friend-notification::after{content:"";display:inline-block;width:8px;height:8px;margin-left:5px;border-radius:50%;background:#b42336;vertical-align:1px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.friend-notifications{position:fixed;top:84px;right:clamp(12px,4vw,48px);width:min(360px,calc(100vw - 24px));z-index:5;pointer-events:none}
+#friend-notification-list{display:grid;gap:8px;max-height:calc(100dvh - 96px);overflow:auto}
+.friend-notification{position:relative;display:grid;gap:8px;padding:12px 36px 12px 14px;border:1px solid #f1bac2;border-left:4px solid #b42336;border-radius:10px;background:#fff4f5;color:#791c2a;box-shadow:0 4px 14px #791c2a20;pointer-events:auto;overflow-wrap:anywhere}
+.friend-notification p{margin-top:3px;font-size:14px}
+.friend-notification-action,.friend-notification-close{color:inherit;background:none;border:0}
+.friend-notification-action{justify-self:start;padding:0;font-size:13px;font-weight:700;text-decoration:underline}
+.friend-notification-close{position:absolute;top:4px;right:4px;width:30px;height:30px;font-size:19px}
 .friends{padding:16px 22px}
 .friends-view{grid-template-columns:minmax(0,1fr)}
 .friends-view > .sidebar{display:none}

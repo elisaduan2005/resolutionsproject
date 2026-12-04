@@ -753,7 +753,7 @@ accountForm.onsubmit = async event => {
 
 const calendarPanel = get('calendar');
 const friendsUI = createFriendsUI({
-  api, get, accountHeader, leaveSharedResolution,
+  api, get, accountHeader, leaveSharedResolution, showNotifications,
   chatFriend: Number(chatLink?.[1]),
   openFriendResolution(friends, selected) { openGoal(undefined, friends, selected); },
   openSignIn() {
@@ -761,6 +761,117 @@ const friendsUI = createFriendsUI({
     get('account').click();
   },
 });
+const notificationList = get('friend-notification-list');
+const notificationTargets = [
+  { type: 'messages', button: get('chat-tab'), title: 'New friend message', action: 'Open chat' },
+  { type: 'resolutions', button: get('check-in-tab'), title: 'New shared resolution', action: 'View invitation' },
+  { type: 'requests', button: get('chat-tab'), title: 'New friend request', action: 'View requests' },
+];
+const notificationTabs = new Map([
+  [get('chat-tab'), 'Chat'],
+  [get('check-in-tab'), 'Weekly check-in'],
+]);
+let notificationAccount = '';
+let seenNotifications = new Set();
+let notificationAudio;
+
+function unlockNotificationAudio() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  try {
+    notificationAudio ||= new Audio();
+    if (notificationAudio.state !== 'running') void notificationAudio.resume().catch(() => {});
+  } catch {}
+}
+document.addEventListener('pointerdown', unlockNotificationAudio);
+document.addEventListener('keydown', unlockNotificationAudio);
+
+function playNotificationChime() {
+  if (notificationAudio?.state !== 'running') return;
+  const start = notificationAudio.currentTime;
+  for (const [index, pitch] of [660, 880].entries()) {
+    const tone = notificationAudio.createOscillator();
+    const gain = notificationAudio.createGain();
+    const time = start + index * 0.10;
+    tone.type = 'sine';
+    tone.frequency.value = pitch;
+    gain.gain.setValueAtTime(0.001, time);
+    gain.gain.exponentialRampToValueAtTime(0.09, time + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.23);
+    tone.connect(gain).connect(notificationAudio.destination);
+    tone.start(time);
+    tone.stop(time + 0.24);
+  }
+}
+
+function openFriendNotification(type, sender) {
+  if (type === 'messages') {
+    friendsUI.openChat(sender);
+    get('chat-tab').focus();
+  } else if (type === 'resolutions') {
+    view = 'week';
+    get('check-in-tab').click();
+    get('check-in-tab').focus();
+  } else {
+    get('chat-tab').click();
+    get('chat-tab').focus();
+  }
+}
+
+function showNotifications(account, result) {
+  const storageKey = 'resolve-seen-notifications:' + account;
+  if (notificationAccount !== account) {
+    notificationAccount = account;
+    notificationList.replaceChildren();
+    get('friend-notification-status').textContent = '';
+    seenNotifications = new Set();
+    try { seenNotifications = new Set(JSON.parse(sessionStorage.getItem(storageKey) || '[]')); } catch {}
+  }
+  const next = [];
+  for (const target of notificationTargets) {
+    for (const event of result[target.type] || []) {
+      const key = [target.type, event.sender ?? event.owner, event.id].join(':');
+      next.push({ ...target, ...event, key, title: target.title, resolution: event.title });
+    }
+  }
+  for (const [button, label] of notificationTabs) {
+    const alerts = notificationTargets.filter(target => target.button === button && result[target.type]?.length);
+    button.classList.toggle('has-friend-notification', Boolean(alerts.length));
+    button.setAttribute('aria-label', [label, ...alerts.map(alert => alert.title)].join(', '));
+  }
+  if (!account || !result.messages) return;
+  const outstanding = new Set(next.map(event => event.key));
+  for (const toast of [...notificationList.children]) {
+    if (!outstanding.has(toast.dataset.notification)) toast.remove();
+  }
+  const fresh = next.filter(event => !seenNotifications.has(event.key));
+  seenNotifications = outstanding;
+  try { sessionStorage.setItem(storageKey, JSON.stringify([...seenNotifications])); } catch {}
+  if (!fresh.length) return;
+  const announcements = [];
+  for (const event of fresh) {
+    const detail = '@' + event.username + (event.resolution ? ' invited you to “' + event.resolution + '”.' : '');
+    const toast = element('div', 'friend-notification');
+    toast.dataset.notification = event.key;
+    const text = element('div');
+    text.append(element('strong', '', event.title), element('p', '', detail));
+    const action = element('button', 'friend-notification-action', event.action);
+    action.type = 'button';
+    action.onclick = () => {
+      toast.remove();
+      openFriendNotification(event.type, event.sender);
+    };
+    const close = element('button', 'friend-notification-close', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Dismiss ' + event.title.toLowerCase());
+    close.onclick = () => toast.remove();
+    toast.append(text, action, close);
+    notificationList.append(toast);
+    announcements.push(event.title + ' from ' + detail);
+  }
+  get('friend-notification-status').textContent = announcements.join(' ');
+  playNotificationChime();
+}
 if (friendsUI.hasInvite()) plannerTab = 'check-in';
 const plannerTabs = [...document.querySelectorAll('.planner-tabs [role="tab"]')];
 plannerTabs.forEach((tab, index) => {
