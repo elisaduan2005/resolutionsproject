@@ -213,12 +213,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     outgoing.lastElementChild.replaceChildren(...listRows(state?.outgoing || [], { cancel: 'Cancel' }));
     panelStatus.textContent = !email ? (invite ? 'Sign in or create an account to accept your friend invite.' : 'Sign in to add friends.')
       : !state ? 'Loading friends…'
-      : state.friends.length ? '' : 'No friends yet.';
-    if (email && state && !state.friends.length) {
-      const hint = create('span', 'Use Add friend to get started.');
-      hint.className = 'friends-empty-hint';
-      panelStatus.append(hint);
-    }
+      : state.friends.length ? '' : 'No friends yet. Use Add friend to get started.';
+    panelStatus.classList.toggle('friends-empty', Boolean(email && state && !state.friends.length));
 
     const invitation = state?.invite;
     get('friend-invitation').hidden = !invitation;
