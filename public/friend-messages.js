@@ -5,6 +5,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   const list = get('friend-message-list');
   const scroll = get('friend-message-scroll');
   const earlier = get('friend-load-messages');
+  const clear = get('friend-clear-messages');
   const status = get('friend-message-status');
   const form = get('friend-message-form');
   const draft = get('friend-message-body');
@@ -106,6 +107,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       return item;
     }));
     earlier.hidden = !hasEarlier;
+    clear.hidden = !entries.length;
     scroll.hidden = !entries.length;
     status.textContent = entries.length ? '' : 'No messages yet.';
   }
@@ -114,13 +116,14 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     const initial = !entries.length;
     const height = scroll.scrollHeight;
     const nearBottom = height - scroll.clientHeight - scroll.scrollTop < 48;
-    const existing = new Map(entries.map(entry => [entry.id, entry]));
+    const existing = new Map(entries.filter(entry => entry.id > (result.clearedThrough ?? 0)).map(entry => [entry.id, entry]));
+    const cleared = existing.size < entries.length;
     const overlap = result.messages.some(entry => existing.has(entry.id));
     if (!before && !overlap && result.messages.length) existing.clear();
     const previous = entries;
     for (const entry of result.messages) existing.set(entry.id, entry);
     entries = [...existing.values()].sort((a, b) => a.id - b.id);
-    if (before || initial || !overlap) hasEarlier = result.hasEarlier;
+    if (before || initial || !overlap || cleared) hasEarlier = result.hasEarlier;
     const updated = previous.length !== entries.length || previous[0]?.id !== entries[0]?.id ||
       previous.at(-1)?.id !== entries.at(-1)?.id;
     if (initial || updated || before) {
@@ -173,6 +176,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       draft.value = '';
       flagDraft();
       send.disabled = earlier.disabled = false;
+      clear.disabled = false;
       draw();
       status.textContent = friend ? 'Loading messages…' : '';
     } else if (renamed) draw();
@@ -198,8 +202,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     const key = Symbol();
     request = key;
     sending = true;
-    send.disabled = true;
-    earlier.disabled = true;
+    send.disabled = earlier.disabled = clear.disabled = true;
     status.textContent = '';
     flagDraft();
     draftKey ??= crypto.randomUUID();
@@ -224,7 +227,32 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       if (request === key) {
         request = undefined;
         sending = false;
-        send.disabled = earlier.disabled = false;
+        send.disabled = earlier.disabled = clear.disabled = false;
+      }
+    }
+  };
+  clear.onclick = async () => {
+    if (!friend || sending || !entries.length ||
+        !window.confirm('Clear your chat history with @' + friend.username + '? Your friend will still have their copy.')) return;
+    const key = Symbol();
+    request = key;
+    sending = true;
+    send.disabled = earlier.disabled = clear.disabled = true;
+    try {
+      const result = await api('friends/clear-messages', { friend: friend.id }, accountHeader());
+      if (request !== key) return;
+      receive(result);
+      status.textContent = 'Chat history cleared.';
+      draft.focus();
+      badgeRequest = undefined;
+      void refreshBadge();
+    } catch (error) {
+      if (request === key) status.textContent = error.message;
+    } finally {
+      if (request === key) {
+        request = undefined;
+        sending = false;
+        send.disabled = earlier.disabled = clear.disabled = false;
       }
     }
   };

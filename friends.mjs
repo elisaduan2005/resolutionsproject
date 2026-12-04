@@ -65,6 +65,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       recipient INTEGER NOT NULL REFERENCES friend_profiles(account),
       sender INTEGER NOT NULL REFERENCES friend_profiles(account),
       through_id INTEGER NOT NULL,
+      cleared_through INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (recipient, sender)
     );
     CREATE INDEX IF NOT EXISTS friend_messages_inbox ON friend_messages (recipient, sender, id);
@@ -110,6 +111,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   if (!(await db.prepare('PRAGMA table_info(resolution_shares)').all()).some(column => column.name === 'accepted')) {
     await db.exec('ALTER TABLE resolution_shares ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0');
   }
+  if (!(await db.prepare('PRAGMA table_info(friend_message_reads)').all()).some(column => column.name === 'cleared_through')) {
+    await db.exec('ALTER TABLE friend_message_reads ADD COLUMN cleared_through INTEGER NOT NULL DEFAULT 0');
+  }
 
   const profile = db.prepare('SELECT username FROM friend_profiles WHERE account = ?');
   const byUsername = db.prepare('SELECT account FROM friend_profiles WHERE username = ?');
@@ -149,13 +153,31 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   async function messages(account, other, before) {
     if (!await canShare(account, other)) return error(404, 'Choose an accepted friend.');
     if (before !== undefined && (!Number.isSafeInteger(before) || before <= 0)) return error(400, 'Invalid message cursor.');
+    const history = await db.prepare('SELECT cleared_through FROM friend_message_reads WHERE recipient = ? AND sender = ?')
+      .get(account, other);
+    const clearedThrough = history?.cleared_through ?? 0;
     const rows = await db.prepare(`
       SELECT id, sender = ? AS own, body, sent_at AS sentAt
       FROM friend_messages
-      WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id < ?
+      WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id > ? AND id < ?
       ORDER BY id DESC LIMIT 51
-    `).all(account, account, other, other, account, before ?? Number.MAX_SAFE_INTEGER);
-    return ok({ messages: rows.slice(0, 50).reverse(), hasEarlier: rows.length > 50 });
+    `).all(account, account, other, other, account, clearedThrough, before ?? Number.MAX_SAFE_INTEGER);
+    return ok({ messages: rows.slice(0, 50).reverse(), hasEarlier: rows.length > 50, clearedThrough });
+  }
+
+  async function clearMessages(account, { friend }) {
+    if (!await canShare(account, friend)) return error(404, 'Choose an accepted friend.');
+    const { through } = await db.prepare(`
+      SELECT coalesce(max(id), 0) AS through FROM friend_messages
+      WHERE (sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)
+    `).get(account, friend, friend, account);
+    await db.prepare(`
+      INSERT INTO friend_message_reads (recipient, sender, through_id, cleared_through) VALUES (?, ?, ?, ?)
+      ON CONFLICT (recipient, sender) DO UPDATE SET
+        through_id = max(through_id, excluded.through_id),
+        cleared_through = max(cleared_through, excluded.cleared_through)
+    `).run(account, friend, through, through);
+    return messages(account, friend);
   }
 
   const unreadMessages = db.prepare(`
@@ -647,6 +669,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   }
 
   async function update(account, action, data) {
+    if (action === 'clear-messages') return clearMessages(account, data);
     if (action === 'challenge-check') return setChallengeCheck(account, data);
     if (action === 'kudos') return setKudos(account, data);
     if (action === 'messages') return sendMessage(account, data);

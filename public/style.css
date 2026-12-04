@@ -74,6 +74,7 @@ p{color:var(--muted)}
 .friend-share-choices input{margin:0;width:auto;flex:none;accent-color:var(--accent)}
 .friends #friend-messages{margin-top:8px}
 #friend-chat-content{min-width:0}
+.friend-clear-messages{justify-self:start;margin-bottom:8px}
 #friend-chat-empty{margin-top:5px;font-size:13px}
 .friend-message-scroll{margin-top:8px;max-height:320px;overflow:auto}
 .friend-message-scroll ol{display:grid;gap:8px;list-style:none;padding:0;margin:8px 0}
