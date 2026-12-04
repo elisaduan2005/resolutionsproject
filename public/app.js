@@ -357,6 +357,25 @@ function visibilityToggle(goal) {
   return label;
 }
 
+function challengeFlower(label, group = false) {
+  const card = element('div', 'challenge-flower-card');
+  const blossom = element('div', group ? 'challenge-blossom group-blossom' : 'challenge-blossom');
+  blossom.setAttribute('aria-hidden', 'true');
+  const petals = Array.from({ length: group ? 10 : 6 }, () => element('span'));
+  petals.forEach((petal, index) => petal.style.setProperty('--turn', index / petals.length + 'turn'));
+  blossom.append(...petals);
+  const copy = element('p');
+  card.append(blossom, element('strong', '', label), copy);
+  return {
+    card,
+    update(progress) {
+      const fraction = progress.planned ? progress.done / progress.planned : 0;
+      petals.forEach((petal, index) => petal.classList.toggle('bloomed', index < Math.round(fraction * petals.length)));
+      copy.textContent = progressText(progress);
+    },
+  };
+}
+
 function renderChallenges() {
   const section = get('challenge-check-ins');
   section.hidden = !email;
@@ -403,13 +422,25 @@ function renderChallenges() {
     };
     actions.append(leave);
     header.append(name, actions);
-    const total = element('p', 'challenge-progress');
-    const summary = current => progressText(trackerStats({ goals: [goal], checks: { [goal.id]: current } }, monday, sunday));
+    const personalFlower = challengeFlower('Your progress');
+    const groupFlower = challengeFlower('Group progress', true);
+    const flowers = element('div', 'challenge-flowers');
+    flowers.append(personalFlower.card, groupFlower.card);
+    const progressFor = current => trackerStats({ goals: [goal], checks: { [goal.id]: current } }, monday, sunday);
+    const peerProgress = peers.map(peer => progressFor(peer.checks));
     const updateTotal = current => {
-      total.textContent = 'You · ' + summary(current);
+      const personal = progressFor(current);
+      personalFlower.update(personal);
+      const group = { planned: personal.planned, done: personal.done, logged: personal.logged };
+      for (const progress of peerProgress) {
+        group.planned += progress.planned;
+        group.done += progress.done;
+        group.logged += progress.logged;
+      }
+      groupFlower.update(group);
     };
     updateTotal(checks);
-    card.append(header, element('p', '', detail), total);
+    card.append(header, element('p', '', detail), flowers);
     const grid = element('table', 'challenge-grid');
     grid.setAttribute('aria-label', goal.title + ' weekly check-ins');
     const headings = grid.createTHead().insertRow();
@@ -478,7 +509,7 @@ function renderChallenges() {
     const scroll = element('div', 'challenge-grid-wrap');
     scroll.append(grid);
     card.append(scroll);
-    for (const peer of peers) card.append(element('p', '', '@' + peer.username + ' · ' + summary(peer.checks)));
+    peers.forEach((peer, index) => card.append(element('p', '', '@' + peer.username + ' · ' + progressText(peerProgress[index]))));
     return card;
   });
   get('challenge-list').replaceChildren(...(cards.length ? cards : [element('p', '', 'No shared challenges yet.')]));
