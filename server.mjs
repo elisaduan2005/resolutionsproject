@@ -64,7 +64,7 @@ const notificationEmail = await createNotificationEmail(db, {
   from: process.env.RESOLVE_EMAIL_FROM,
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
-const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'read-messages']);
+const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'read-messages', 'kudos']);
 const assets = new Map([['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const accountSession = account => ({ email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
@@ -148,6 +148,7 @@ async function deleteAccount(req, account, token) {
       ['DELETE FROM unread_email_reminders WHERE sender = ? OR recipient = ?', id, id],
       ['DELETE FROM friend_message_reads WHERE sender = ? OR recipient = ?', id, id],
       ['DELETE FROM friend_messages WHERE sender = ? OR recipient = ?', id, id],
+      ['DELETE FROM resolution_kudos WHERE sender = ? OR owner = ?', id, id],
       ['DELETE FROM resolution_shares WHERE owner = ? OR recipient = ?', id, id],
       ['DELETE FROM friendships WHERE first_account = ? OR second_account = ? OR requester = ?', id, id, id],
       ['DELETE FROM friend_profiles WHERE account = ?', id],

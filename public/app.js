@@ -75,6 +75,8 @@ try {
 let selectedMonth = new Date(today.getFullYear(), today.getMonth(), 1, 12);
 let googleEnabled = false;
 let category = 'All resolutions';
+const phoneLayout = matchMedia('(max-width: 700px)');
+phoneLayout.addEventListener('change', () => render());
 let editingId = '';
 let newFriendGoalId = '';
 let accountMode = 'login';
@@ -266,7 +268,7 @@ function render() {
 
   const body = grid.createTBody();
   body.setAttribute('role', 'rowgroup');
-  const visible = rows.filter(({ goal }) => category === 'All resolutions' || goal.category === category);
+  const visible = rows.filter(({ goal }) => phoneLayout.matches || category === 'All resolutions' || goal.category === category);
   if (!visible.length) {
     const emptyRow = body.insertRow();
     emptyRow.setAttribute('role', 'row');
@@ -896,6 +898,8 @@ plannerTabs.forEach((tab, index) => {
 });
 let activityAccount;
 let activityRequest;
+let renderedActivity;
+let kudosWrites = new Set();
 
 function showActivity(visible) {
   get('activity').hidden = !visible;
@@ -903,30 +907,93 @@ function showActivity(visible) {
   if (account === activityAccount) return;
   activityAccount = account;
   activityRequest = undefined;
+  renderedActivity = undefined;
+  kudosWrites = new Set();
   get('activity-list').replaceChildren();
+  get('activity-leaderboard').hidden = true;
   get('activity-week').textContent = '';
+  get('activity-kudos-status').textContent = '';
   get('activity-status').textContent = account ? 'Loading activity…' : 'Sign in to see your friends’ activity.';
   if (account) void refreshActivity();
 }
 
+function drawLeaderboard(activity) {
+  const ranked = activity.map(({ username, goals }) => ({
+    username,
+    logged: goals.reduce((sum, goal) => sum + goal.logged, 0),
+  })).filter(entry => entry.logged > 0).sort((a, b) => b.logged - a.logged || a.username.localeCompare(b.username)).slice(0, 3);
+  get('activity-leaderboard').hidden = !activity.length;
+  get('activity-no-ranks').hidden = Boolean(ranked.length);
+  get('activity-ranks').replaceChildren(...ranked.map(({ username, logged }, index) => {
+    const row = element('li');
+    const medal = element('span', '', ['🥇', '🥈', '🥉'][index]);
+    medal.setAttribute('role', 'img');
+    medal.setAttribute('aria-label', 'Place ' + (index + 1));
+    const score = element('strong', '', logged);
+    score.setAttribute('aria-label', progressText({ logged }));
+    row.append(medal, element('span', '', '@' + username), score);
+    return row;
+  }));
+}
+
+function kudosButton(friend, goal, week) {
+  const button = element('button', 'activity-kudos');
+  button.type = 'button';
+  button.setAttribute('aria-label', 'Kudos for ' + goal.title);
+  function update({ liked, kudos }) {
+    button.setAttribute('aria-pressed', String(liked));
+    button.textContent = (liked ? '♥' : '♡') + ' Kudos' + (kudos ? ' · ' + kudos : '');
+  }
+  update(goal);
+  button.onclick = async () => {
+    const writes = kudosWrites;
+    writes.add(button);
+    activityRequest = undefined;
+    button.disabled = true;
+    const status = get('activity-kudos-status');
+    status.textContent = '';
+    try {
+      const liked = button.getAttribute('aria-pressed') !== 'true';
+      const result = await api('friends/kudos', { friend, goal: goal.id, week, liked }, accountHeader());
+      if (writes !== kudosWrites) return;
+      update(result);
+      renderedActivity = undefined;
+      status.textContent = liked ? 'Kudos sent for ' + goal.title + '.' : 'Kudos removed for ' + goal.title + '.';
+    } catch (error) {
+      if (writes === kudosWrites) status.textContent = error.message;
+    } finally {
+      writes.delete(button);
+      button.disabled = false;
+    }
+  };
+  return button;
+}
+
 async function refreshActivity() {
-  if (!activityAccount || document.hidden || activityRequest) return;
+  if (!activityAccount || document.hidden || activityRequest || kudosWrites.size) return;
   const monday = weekFor(new Date());
-  const query = new URLSearchParams({ week: dateKey(monday) });
+  const week = dateKey(monday);
+  const query = new URLSearchParams({ week });
   const request = api('friends/activity?' + query, undefined, accountHeader());
   activityRequest = request;
   try {
-    const { activity } = await request;
+    const { activity, received } = await request;
     if (activityRequest !== request) return;
+    const snapshot = JSON.stringify([week, activity, received]);
+    if (snapshot === renderedActivity) return;
+    renderedActivity = snapshot;
     get('activity-week').textContent = rangeFormat.format(monday) + ' – ' + weekFormat.format(addDays(monday, 6));
     get('activity-status').textContent = activity.length ? '' : 'No friends yet. Use Add friend to get started.';
-    const sections = activity.map(({ username, goals }) => {
+    drawLeaderboard(activity);
+    const sections = activity.map(({ id, username, goals }) => {
       const section = element('section', 'friend-resolutions');
       section.append(element('h3', '', '@' + username));
       const list = element('ul', 'friends-list');
       for (const goal of goals) {
         const row = element('li', 'activity-resolution');
-        row.append(element('strong', '', goal.title), element('span', '', progressText(goal)));
+        const actions = element('div', 'activity-resolution-actions');
+        actions.append(element('span', '', progressText(goal)), kudosButton(id, goal, week));
+        row.append(element('strong', '', goal.title), actions);
         if (goal.planned) {
           const bar = element('progress');
           bar.max = goal.planned;
@@ -939,10 +1006,23 @@ async function refreshActivity() {
       section.append(goals.length ? list : element('p', '', 'No visible resolutions.'));
       return section;
     });
+    if (received?.length) {
+      const section = element('section', 'friend-resolutions');
+      const list = element('ul', 'friends-list');
+      for (const goal of received) {
+        const row = element('li');
+        row.append(element('strong', '', goal.title), element('span', '', '♥ ' + goal.kudos));
+        list.append(row);
+      }
+      section.append(element('h3', '', 'Kudos you received'), list);
+      sections.unshift(section);
+    }
     get('activity-list').replaceChildren(...sections);
   } catch (error) {
     if (activityRequest !== request) return;
+    renderedActivity = undefined;
     get('activity-list').replaceChildren();
+    get('activity-leaderboard').hidden = true;
     get('activity-status').textContent = error.message;
   } finally {
     if (activityRequest === request) activityRequest = undefined;

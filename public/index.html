@@ -75,9 +75,9 @@
     <section class="card planner">
       <div class="planner-tabs" role="tablist" aria-label="Planner">
         <button id="check-in-tab" type="button" role="tab" aria-selected="true" aria-controls="check-in">Weekly check-in</button>
-        <button id="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="chat" tabindex="-1">Chat</button>
-        <button id="friend-resolutions-tab" type="button" role="tab" aria-selected="false" aria-controls="friend-resolutions" tabindex="-1">Friend resolutions</button>
         <button id="activity-tab" type="button" role="tab" aria-selected="false" aria-controls="activity" tabindex="-1">Activity</button>
+        <button id="friend-resolutions-tab" type="button" role="tab" aria-selected="false" aria-controls="friend-resolutions" tabindex="-1">Shared resolutions</button>
+        <button id="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="chat" tabindex="-1">Chat</button>
         <button id="calendar-tab" type="button" role="tab" aria-selected="false" aria-controls="calendar" tabindex="-1">Google Calendar</button>
       </div>
       <div id="planner-controls" class="planner-top">
@@ -137,7 +137,7 @@
             </aside>
             <div id="friend-resolution-content" class="friend-resolutions" hidden>
               <div class="friend-resolutions-header">
-                <h2 id="friend-resolutions-heading">Friend resolutions</h2>
+                <h2 id="friend-resolutions-heading">Shared resolutions</h2>
                 <div class="friend-buttons">
                   <button id="friend-new-resolution" class="button primary" type="button" hidden>New friend resolution</button>
                   <button id="friend-share-resolutions" class="button outline" type="button" hidden>Manage sharing</button>
@@ -178,10 +178,21 @@
       </section>
       <section id="friend-resolutions" role="tabpanel" aria-labelledby="friend-resolutions-tab" hidden></section>
       <section id="activity" class="friends" role="tabpanel" aria-labelledby="activity-tab" hidden>
-        <h2>Friends’ weekly activity</h2>
-        <p id="activity-week"></p>
-        <p id="activity-status" role="status"></p>
-        <div id="activity-list"></div>
+        <div class="activity-layout">
+          <aside id="activity-leaderboard" class="activity-leaderboard" aria-labelledby="activity-leaderboard-heading" hidden>
+            <h3 id="activity-leaderboard-heading">Weekly leaderboard</h3>
+            <p>Ranked by check-ins logged</p>
+            <ol id="activity-ranks"></ol>
+            <p id="activity-no-ranks" hidden>No check-ins yet this week.</p>
+          </aside>
+          <div class="activity-feed">
+            <h2>Friends’ weekly activity</h2>
+            <p id="activity-week"></p>
+            <p id="activity-status" role="status"></p>
+            <p id="activity-kudos-status" role="status"></p>
+            <div id="activity-list"></div>
+          </div>
+        </div>
       </section>
     </section>
   </div>

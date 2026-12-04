@@ -108,9 +108,20 @@ p{color:var(--muted)}
 .friend-form label,#friend-link-actions{width:100%}
 .friend-form p,#friend-dialog-status,#friends-status{font-size:13px;color:var(--muted)}
 #friends-status.friends-empty{margin-bottom:16px}
-#activity-week,#activity-status{color:var(--muted);font-size:13px}
+.activity-layout{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:22px;align-items:start}
+.activity-leaderboard{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--wash)}
+.activity-leaderboard h3{margin:0 0 4px}
+.activity-leaderboard p,#activity-week,#activity-status,#activity-kudos-status{color:var(--muted);font-size:13px}
+.activity-leaderboard ol{list-style:none;padding:0;margin:8px 0 0}
+.activity-leaderboard li{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;gap:5px;align-items:center;padding:6px 0;overflow-wrap:anywhere}
+.activity-leaderboard li + li{border-top:1px solid var(--line)}
+.activity-feed{min-width:0}
+.activity-leaderboard[hidden] + .activity-feed{grid-column:1/-1}
 #activity-list{display:grid;gap:16px;margin-top:16px}
 .friends-list .activity-resolution{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+.activity-resolution-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;font-size:13px}
+.activity-kudos{background:var(--page);color:var(--accent);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.activity-kudos[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
 .activity-resolution progress{grid-column:1/-1;width:100%;accent-color:var(--accent)}
 .goal-visibility{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:12px}
 .goal-visibility input{margin:0;width:auto;accent-color:var(--accent)}
@@ -298,6 +309,8 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 }
 
 @media(max-width:700px){
+  .sidebar .categories{display:none}
+  .activity-layout{grid-template-columns:minmax(0,1fr);gap:14px}
   .top-inner,.layout{padding-inline:12px}
   .button,.planner-tabs button,.view-switch button,.filter,.close,.friends-sidebar #friends-list button{min-height:44px}
   .planner-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding-inline:4px;gap:0}

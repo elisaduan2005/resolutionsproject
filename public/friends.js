@@ -108,7 +108,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   }
 
   function drawSharing() {
-    get('friend-resolutions-heading').textContent = selectedFriend ? '@' + selectedFriend.username : 'Friend resolutions';
+    get('friend-resolutions-heading').textContent = selectedFriend ? '@' + selectedFriend.username : 'Shared resolutions';
     get('friend-new-resolution').hidden = !selectedFriend;
     drawProgress();
     manageSharing.hidden = !shared?.own.length;

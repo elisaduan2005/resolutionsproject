@@ -60,6 +60,23 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     );
     CREATE INDEX IF NOT EXISTS friend_messages_inbox ON friend_messages (recipient, sender, id);
     CREATE INDEX IF NOT EXISTS friend_messages_rate ON friend_messages (sender, sent_at);
+    CREATE TABLE IF NOT EXISTS resolution_kudos (
+      owner INTEGER NOT NULL REFERENCES accounts(id),
+      goal TEXT NOT NULL,
+      week TEXT NOT NULL,
+      sender INTEGER NOT NULL REFERENCES accounts(id),
+      PRIMARY KEY (owner, goal, week, sender),
+      CHECK (owner <> sender)
+    );
+    CREATE INDEX IF NOT EXISTS resolution_kudos_sender ON resolution_kudos (sender, owner);
+    CREATE TRIGGER IF NOT EXISTS remove_deleted_resolution_kudos
+    AFTER UPDATE OF tracker ON accounts
+    BEGIN
+      DELETE FROM resolution_kudos WHERE owner = NEW.id AND NOT EXISTS (
+        SELECT 1 FROM json_each(NEW.tracker, '$.goals') AS item
+        WHERE CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.id') END = resolution_kudos.goal
+      );
+    END;
     CREATE TRIGGER IF NOT EXISTS remove_deleted_resolution_shares
     AFTER UPDATE OF tracker ON accounts
     BEGIN
@@ -211,21 +228,53 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     checks: tracker.checks,
   });
 
-  async function activity(account, week) {
-    if (!resolutionDate(week) || parseDate(week).getDay() !== 1) return error(400, 'Choose a valid week.');
+  const validWeek = week => resolutionDate(week) && parseDate(week).getDay() === 1;
+  const kudosCounts = db.prepare(`
+    SELECT goal, count(*) AS kudos, max(sender = ?) AS liked
+    FROM resolution_kudos WHERE owner = ? AND week = ? GROUP BY goal
+  `);
+
+  async function activityGoals(viewer, owner, week) {
     const start = parseDate(week);
     const end = addDays(start, 6);
+    const tracker = visibleTracker(await trackerFor(owner));
+    const reactions = new Map((await kudosCounts.all(viewer, owner, week)).map(row => [row.goal, row]));
+    return tracker.goals.filter(goal => typeof goal?.id === 'string' && typeof goal.title === 'string').map(goal => {
+      const { planned, done, logged } = trackerStats({ goals: [goal], checks: tracker.checks }, start, end);
+      const reaction = reactions.get(goal.id);
+      return { id: goal.id, title: goal.title, planned, done, logged, kudos: reaction?.kudos ?? 0, liked: Boolean(reaction?.liked) };
+    });
+  }
+
+  async function activity(account, week) {
+    if (!validWeek(week)) return error(400, 'Choose a valid week.');
     const { body } = await list(account);
     const activity = [];
     for (const { id, username } of body.friends) {
-      const tracker = visibleTracker(await trackerFor(id));
-      const goals = tracker.goals.filter(goal => typeof goal?.id === 'string' && typeof goal.title === 'string').map(goal => {
-        const { planned, done, logged } = trackerStats({ goals: [goal], checks: tracker.checks }, start, end);
-        return { title: goal.title, planned, done, logged };
-      });
-      activity.push({ username, goals });
+      activity.push({ id, username, goals: await activityGoals(account, id, week) });
     }
-    return ok({ activity });
+    const received = (await activityGoals(account, account, week)).filter(goal => goal.kudos);
+    return ok({ activity, received });
+  }
+
+  async function setKudos(account, { friend, goal, week, liked }) {
+    if (!validWeek(week) || typeof goal !== 'string' || typeof liked !== 'boolean') {
+      return error(400, 'Choose a resolution and week.');
+    }
+    if (!await canShare(account, friend) ||
+        !visibleTracker(await trackerFor(friend)).goals.some(item => item?.id === goal && typeof item.title === 'string')) {
+      return error(404, 'This resolution is no longer visible.');
+    }
+    if (liked) {
+      await db.prepare('INSERT INTO resolution_kudos (owner, goal, week, sender) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
+        .run(friend, goal, week, account);
+    } else {
+      await db.prepare('DELETE FROM resolution_kudos WHERE owner = ? AND goal = ? AND week = ? AND sender = ?')
+        .run(friend, goal, week, account);
+    }
+    const { kudos } = await db.prepare('SELECT count(*) AS kudos FROM resolution_kudos WHERE owner = ? AND goal = ? AND week = ?')
+      .get(friend, goal, week);
+    return ok({ kudos, liked });
   }
 
   async function sharedResolutions(account, other, week) {
@@ -463,6 +512,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   }
 
   async function update(account, action, data) {
+    if (action === 'kudos') return setKudos(account, data);
     if (action === 'messages') return sendMessage(account, data);
     if (action === 'read-messages') return markMessagesRead(account, data);
     if (action === 'answer-resolution') return answerShare(account, data);
@@ -516,6 +566,8 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       const removed = await db.prepare('DELETE FROM friendships WHERE first_account = ? AND second_account = ? AND accepted = 1')
         .run(...pair(account, other));
       if (removed.changes) {
+        await db.prepare('DELETE FROM resolution_kudos WHERE (owner = ? AND sender = ?) OR (owner = ? AND sender = ?)')
+          .run(account, other, other, account);
         await db.prepare('DELETE FROM resolution_shares WHERE (owner = ? AND recipient = ?) OR (owner = ? AND recipient = ?)')
           .run(account, other, other, account);
       }
