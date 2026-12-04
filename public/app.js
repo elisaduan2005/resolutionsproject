@@ -169,7 +169,7 @@ function renderOverview(start) {
     bar.max = planned || 1;
     bar.value = done;
     bar.setAttribute('aria-label', label + ' progress');
-    button.append(element('strong', '', label), bar, element('small', '', progressText(progress, { showTarget: false })));
+    button.append(element('strong', '', label), bar, element('small', '', progressText(progress)));
     const period = cursor;
     button.onclick = () => {
       if (months) { selectedMonth = period; view = 'month'; }
@@ -228,7 +228,7 @@ function render() {
   flower.style.setProperty('--tilt', (planned ? -35 * (1 - growth) : 0) + 'deg');
   flower.style.setProperty('--bloom', planned ? 0.38 + 0.62 * growth : 0.38);
   flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
-  get('progress-copy').textContent = progressText(progress, { showTarget: view !== 'month' });
+  get('progress-copy').textContent = progressText(progress);
   if (plannerTab !== 'check-in') return;
   renderResolutionInvitations();
   if (!weekly) { renderOverview(start); return; }
