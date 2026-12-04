@@ -440,7 +440,7 @@ function renderChallenges() {
       groupFlower.update(group);
     };
     updateTotal(checks);
-    card.append(header, element('p', '', detail), flowers);
+    card.append(header, element('p', '', detail));
     const grid = element('table', 'challenge-grid');
     grid.setAttribute('aria-label', goal.title + ' weekly check-ins');
     const headings = grid.createTHead().insertRow();
@@ -508,7 +508,9 @@ function renderChallenges() {
     }
     const scroll = element('div', 'challenge-grid-wrap');
     scroll.append(grid);
-    card.append(scroll);
+    const checkIn = element('div', 'challenge-check-in-layout');
+    checkIn.append(scroll, flowers);
+    card.append(checkIn);
     peers.forEach((peer, index) => card.append(element('p', '', '@' + peer.username + ' · ' + progressText(peerProgress[index]))));
     return card;
   });

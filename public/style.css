@@ -133,15 +133,16 @@ p{color:var(--muted)}
 .challenge-card{padding:14px;border:1px solid var(--line);border-radius:10px}
 .challenge-card h4{margin:0;overflow-wrap:anywhere}
 .challenge-card p{margin-top:5px;font-size:13px;color:var(--muted)}
-.challenge-flowers{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.challenge-flower-card{flex:0 1 160px;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);text-align:center}
+.challenge-check-in-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,280px);align-items:center;gap:12px;margin-top:12px}
+.challenge-flowers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.challenge-flower-card{min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--wash);text-align:center}
 .challenge-blossom{position:relative;width:58px;height:58px;margin:0 auto 4px}
 .challenge-blossom span,.challenge-blossom::after{position:absolute;inset:50% auto auto 50%;border-radius:50%}
 .challenge-blossom span{width:16px;height:23px;background:var(--soft);border:1px solid var(--tint-strong);transform:translate(-50%,-50%) rotate(var(--turn)) translateY(-15px)}
 .challenge-blossom span.bloomed{background:var(--accent);border-color:var(--accent)}
 .challenge-blossom::after{content:"";width:13px;height:13px;background:#f2cd77;border:1px solid #ba8d3e;transform:translate(-50%,-50%)}
 .group-blossom span{width:10px;height:23px;transform:translate(-50%,-50%) rotate(var(--turn)) translateY(-15px)}
-.challenge-grid-wrap{margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.challenge-grid-wrap{border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .challenge-grid{min-width:0}
 .challenge-grid th:first-child{width:auto;text-align:center;padding-left:3px}
 .challenge-grid thead th{border-top:0}
@@ -330,6 +331,7 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 }
 
 @media(max-width:700px){
+  .challenge-check-in-layout{grid-template-columns:minmax(0,1fr)}
   .sidebar .categories{display:none}
   .activity-layout{grid-template-columns:minmax(0,1fr);gap:14px}
   .top-inner,.layout{padding-inline:12px}
