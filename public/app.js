@@ -307,13 +307,17 @@ function render() {
     title.onclick = () => openGoal(goal);
     const tag = element('span', 'tag');
     if (categories[goal.category]) tag.append(icon(goal.category), document.createTextNode(goal.category));
-    heading.append(title);
+    const summary = element('div', 'resolution-summary');
+    const details = element('div', 'resolution-details');
+    details.append(title);
+    if (tag.childNodes.length) details.append(tag);
+    details.append(element('span', 'duration', durations[goal.duration]), element('span', 'schedule', repeatLabel(goal)));
+    details.append(visibilityToggle(goal));
+    summary.append(details);
     const end = endDate(goal);
     const countdown = resolutionCountdown(end, 'Resolution');
-    if (countdown) heading.append(countdown);
-    if (tag.childNodes.length) heading.append(tag);
-    heading.append(element('span', 'duration', durations[goal.duration]), element('span', 'schedule', repeatLabel(goal)));
-    heading.append(visibilityToggle(goal));
+    if (countdown) summary.append(countdown);
+    heading.append(summary);
     row.append(heading);
     dates.forEach((date, index) => {
       const cell = row.insertCell();
