@@ -2,7 +2,7 @@ import { createFriendMessages } from './friend-messages.js';
 
 const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
 
-export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, onSharingChanged, chatFriend, showNotifications }) {
+export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, onSharingChanged, chatFriend, showNotifications, chooseResolutionCopy, beforeRemoveFriend }) {
   const storageKey = 'resolve-friend-invite';
   const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
   let invite = /^[a-f0-9]{48}$/.test(fragment || '') ? fragment : '';
@@ -195,17 +195,22 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   get('friend-new-resolution').onclick = () => {
     if (state?.friends.length) openFriendResolution(state.friends);
   };
-  removeFriend.onclick = () => {
+  removeFriend.onclick = async () => {
     const friend = selectedFriend;
-    if (!friend || !window.confirm('Remove @' + friend.username + '? You’ll keep your check-ins. Challenges you no longer share will move to Weekly check-in.')) return;
+    if (!friend || !window.confirm('Remove @' + friend.username + '?')) return;
+    const keep = await chooseResolutionCopy(true);
+    if (keep === undefined) return;
     void perform(removeFriend, panelStatus, async current => {
-      await call('remove', { id: friend.id });
+      await beforeRemoveFriend();
+      if (current !== epoch) return;
+      await call('remove', { id: friend.id, keep });
       if (current !== epoch) return;
       if (state) {
         state.friends = state.friends.filter(item => item.id !== friend.id);
         draw();
       }
       await refresh();
+      if (current === epoch) onSharingChanged();
       if (current === epoch) panelStatus.textContent = '@' + friend.username + ' was removed.';
     });
   };

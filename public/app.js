@@ -314,11 +314,6 @@ function render() {
       dayLabel.append(element('strong', '', days[index].getDate()));
       cell.append(dayLabel);
       const key = occurrenceKey(goal, days[index], end);
-      if (date < goal.start || date > end) {
-        cell.classList.add('inactive');
-        cell.append(element('span', 'inactive-day', '—'));
-        return;
-      }
       const mondayKey = dates[0];
       const count = checkInCount(tracker.checks[goal.id], date, mondayKey);
       cell.classList.toggle('marked', count > 0);
@@ -408,15 +403,17 @@ function renderChallenges() {
       const edit = element('button', 'button outline', 'Edit');
       edit.type = 'button';
       edit.onclick = () => openGoal(goal);
-      actions.append(edit, visibilityToggle(goal));
+      actions.append(edit);
     }
     const leave = element('button', 'button outline', 'Leave challenge');
     leave.type = 'button';
     leave.setAttribute('aria-label', 'Leave ' + goal.title);
     leave.onclick = async () => {
-      if (!confirm('Leave “' + goal.title + '”? Your resolution and check-ins will move to Weekly check-in.')) return;
+      if (!confirm('Leave “' + goal.title + '”?')) return;
+      const keep = await chooseResolutionCopy();
+      if (keep === undefined) return;
       leave.disabled = true;
-      try { await leaveSharedResolution(goal.id, owner); }
+      try { await leaveSharedResolution(goal.id, owner, keep); }
       catch (error) { get('challenge-status').textContent = error.message; }
       finally { leave.disabled = false; }
     };
@@ -454,11 +451,6 @@ function renderChallenges() {
       heading.append(element('span', 'day-number', date.getDate()));
       headings.append(heading);
       const cell = days.insertCell();
-      if (day < goal.start || day > end) {
-        cell.className = 'inactive';
-        cell.append(element('span', 'inactive-day', '—'));
-        continue;
-      }
       const label = element('label', 'check-in-target');
       const input = element('input', 'check-in-box');
       input.type = 'checkbox';
@@ -581,8 +573,9 @@ function applyWeeklyShares(result) {
   updateGoalRemovalLabel();
 }
 
-async function refreshWeeklyShares() {
-  if (!email || !['check-in', 'friend-resolutions'].includes(plannerTab) || weeklyShareRequest || document.hidden) return;
+async function refreshWeeklyShares(force = false) {
+  if (!email || weeklyShareRequest || document.hidden ||
+      (!force && !['check-in', 'friend-resolutions'].includes(plannerTab))) return;
   const request = Symbol();
   weeklyShareRequest = request;
   try {
@@ -742,7 +735,23 @@ function removeGoalFromTracker(id) {
   delete tracker.checks[id];
 }
 
-async function leaveSharedResolution(id, owner) {
+function chooseResolutionCopy(removingFriend = false) {
+  const dialog = get('keep-resolution-dialog');
+  get('keep-resolution-title').textContent = removingFriend
+    ? 'Keep your affected shared resolutions?' : 'Keep this resolution?';
+  get('keep-resolution-description').textContent = removingFriend
+    ? 'Choose Yes to move the shared challenges you lose access to and their check-ins to your Weekly check-in. Choose No to leave them behind.'
+    : 'Choose Yes to move the resolution and your check-ins to Weekly check-in. Choose No to leave them behind.';
+  dialog.returnValue = '';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => {
+      resolve({ yes: true, no: false }[dialog.returnValue]);
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
+async function leaveSharedResolution(id, owner, keep) {
   if (weeklyShareAnswering) throw new Error('Wait for the current challenge update to finish.');
   const account = email;
   const headers = accountHeader();
@@ -752,11 +761,11 @@ async function leaveSharedResolution(id, owner) {
   try {
     await saveQueue;
     if (account !== email || weeklyShareRequest !== request) return;
-    const result = await api('friends/leave-resolution', { goal: id, owner }, headers);
+    const result = await api('friends/leave-resolution', { goal: id, owner, keep }, headers);
     if (weeklyShareRequest !== request) return;
     applyWeeklyShares(result);
     render();
-    get('challenge-status').textContent = 'Resolution moved to Weekly check-in.';
+    get('challenge-status').textContent = keep ? 'Resolution moved to Weekly check-in.' : 'You left the resolution.';
   } finally {
     if (weeklyShareRequest === request) {
       weeklyShareRequest = undefined;
@@ -769,8 +778,9 @@ get('delete').onclick = async () => {
   const id = editingId;
   const shared = tracker.goals.some(goal => goal?.id === id && goal.challenge) ||
     weeklyShares.outgoing.some(share => share.goal === id);
-  const text = shared ? 'Leave this challenge? Your resolution and check-ins will move to Weekly check-in.' : 'Delete this resolution and its check-ins?';
-  if (!confirm(text)) return;
+  if (!confirm(shared ? 'Leave this challenge?' : 'Delete this resolution and its check-ins?')) return;
+  const keep = shared ? await chooseResolutionCopy() : undefined;
+  if (shared && keep === undefined) return;
   const account = email;
   const headers = accountHeader();
   const remove = get('delete');
@@ -780,7 +790,7 @@ get('delete').onclick = async () => {
   get('goal-error').textContent = '';
   try {
     if (shared) {
-      await leaveSharedResolution(id);
+      await leaveSharedResolution(id, undefined, keep);
     } else {
       if (account) {
         await saveQueue;
@@ -931,8 +941,11 @@ accountForm.onsubmit = async event => {
 
 const calendarPanel = get('calendar');
 const friendsUI = createFriendsUI({
-  api, get, accountHeader, onSharingChanged: refreshWeeklyShares, showNotifications,
+  api, get, accountHeader, showNotifications,
+  onSharingChanged: () => void refreshWeeklyShares(true),
   chatFriend: Number(chatLink?.[1]),
+  chooseResolutionCopy,
+  beforeRemoveFriend: () => saveQueue,
   openFriendResolution(friends, selected) { openGoal(undefined, friends, selected); },
   openSignIn() {
     if (plannerTab !== 'chat' && plannerTab !== 'friend-resolutions') get('chat-tab').click();

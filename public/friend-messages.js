@@ -11,6 +11,12 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   const draft = get('friend-message-body');
   const flag = get('friend-message-flag');
   const send = form.querySelector('[type="submit"]');
+  const editDialog = get('friend-message-edit-dialog');
+  const editForm = get('friend-message-edit-form');
+  const editBody = get('friend-message-edit-body');
+  const editError = get('friend-message-edit-error');
+  const editSave = get('friend-message-edit-save');
+  let editing;
   const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   let friend;
   let active = false;
@@ -103,7 +109,30 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       const date = element('time', timestamp.format(time));
       date.dateTime = time.toISOString();
       info.append(date);
+      if (entry.edited) info.append(' · Edited');
       item.append(info, element('p', entry.body));
+      if (entry.own) {
+        const actions = element('div', '');
+        actions.className = 'friend-message-actions';
+        const edit = element('button', 'Edit');
+        edit.type = 'button';
+        edit.onclick = () => {
+          if (sending) return;
+          editing = entry.id;
+          editBody.value = entry.body;
+          editError.textContent = '';
+          editDialog.showModal();
+        };
+        const remove = element('button', 'Delete');
+        remove.type = 'button';
+        remove.onclick = () => {
+          if (!sending && window.confirm('Delete this message for both people?')) {
+            void changeMessage(entry.id);
+          }
+        };
+        actions.append(edit, remove);
+        item.append(actions);
+      }
       return item;
     }));
     earlier.hidden = !hasEarlier;
@@ -112,25 +141,25 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     status.textContent = entries.length ? '' : 'No messages yet.';
   }
 
-  function receive(result, before) {
+  function receive(result, before, replace = false) {
     const initial = !entries.length;
     const height = scroll.scrollHeight;
     const nearBottom = height - scroll.clientHeight - scroll.scrollTop < 48;
     const existing = new Map(entries.filter(entry => entry.id > (result.clearedThrough ?? 0)).map(entry => [entry.id, entry]));
     const cleared = existing.size < entries.length;
     const overlap = result.messages.some(entry => existing.has(entry.id));
-    if (!before && !overlap && result.messages.length) existing.clear();
+    if (replace) existing.clear();
     const previous = entries;
     for (const entry of result.messages) existing.set(entry.id, entry);
     entries = [...existing.values()].sort((a, b) => a.id - b.id);
-    if (before || initial || !overlap || cleared) hasEarlier = result.hasEarlier;
-    const updated = previous.length !== entries.length || previous[0]?.id !== entries[0]?.id ||
-      previous.at(-1)?.id !== entries.at(-1)?.id;
+    if (replace || before || initial || !overlap || cleared) hasEarlier = result.hasEarlier;
+    const updated = previous.length !== entries.length || entries.some((entry, index) =>
+      entry.id !== previous[index].id || entry.body !== previous[index].body || entry.edited !== previous[index].edited);
     if (initial || updated || before) {
       draw();
       if (before) scroll.scrollTop += scroll.scrollHeight - height;
       else if (nearBottom || sending) scroll.scrollTop = scroll.scrollHeight;
-    } else status.textContent = '';
+    } else if (!entries.length) status.textContent = 'No messages yet.';
     if (!before && (nearBottom || initial || sending)) void markRead();
   }
 
@@ -143,7 +172,20 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     if (before) query.set('before', before);
     try {
       const result = await api('friends/messages?' + query, undefined, accountHeader());
-      if (request === key) receive(result, before);
+      if (request !== key) return;
+      const oldest = entries[0]?.id;
+      let first = result.messages[0]?.id;
+      while (!before && oldest && result.hasEarlier && first > oldest) {
+        query.set('before', first);
+        const page = await api('friends/messages?' + query, undefined, accountHeader());
+        if (request !== key) return;
+        result.messages = [...page.messages, ...result.messages];
+        result.hasEarlier = page.hasEarlier;
+        result.clearedThrough = Math.max(result.clearedThrough, page.clearedThrough);
+        first = page.messages[0]?.id;
+      }
+      result.messages = result.messages.filter(entry => entry.id > result.clearedThrough);
+      receive(result, before, !before);
     } catch (error) {
       if (request !== key) return;
       if (error.status === 401 || error.status === 404) {
@@ -169,13 +211,14 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     section.hidden = !active || !friend;
     if (!friend || changed) {
       request = undefined;
+      if (editDialog.open) editDialog.close();
       entries = [];
       hasEarlier = false;
       sending = false;
       draftKey = undefined;
       draft.value = '';
       flagDraft();
-      send.disabled = earlier.disabled = false;
+      editSave.disabled = send.disabled = earlier.disabled = false;
       clear.disabled = false;
       draw();
       status.textContent = friend ? 'Loading messages…' : '';
@@ -231,6 +274,49 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       }
     }
   };
+  async function changeMessage(id, body) {
+    if (!friend || sending) return;
+    const deleting = body === undefined;
+    const key = Symbol();
+    request = key;
+    sending = true;
+    editSave.disabled = send.disabled = earlier.disabled = clear.disabled = true;
+    status.textContent = editError.textContent = '';
+    try {
+      const action = deleting ? 'delete-message' : 'edit-message';
+      const changed = await api('friends/' + action, { friend: friend.id, id, body }, accountHeader());
+      if (request !== key) return;
+      if (deleting) entries = entries.filter(entry => entry.id !== id);
+      else entries = entries.map(entry => entry.id === id ? { ...entry, ...changed } : entry);
+      if (editDialog.open) editDialog.close();
+      draw();
+      draft.focus();
+    } catch (error) {
+      if (request !== key) return;
+      (editDialog.open ? editError : status).textContent = error.message;
+    } finally {
+      if (request === key) {
+        request = undefined;
+        sending = false;
+        editSave.disabled = send.disabled = earlier.disabled = clear.disabled = false;
+        if (!entries.length) void refresh();
+      }
+    }
+  }
+
+  editForm.onsubmit = event => {
+    if (event.submitter?.value === 'cancel') {
+      if (sending) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    void changeMessage(editing, editBody.value.trim());
+  };
+  editDialog.addEventListener('cancel', event => {
+    if (sending) event.preventDefault();
+  });
+  editBody.oninput = () => { editError.textContent = ''; };
+
   clear.onclick = async () => {
     if (!friend || sending || !entries.length ||
         !window.confirm('Clear your chat history with @' + friend.username + '? Your friend will still have their copy.')) return;
@@ -241,7 +327,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     try {
       const result = await api('friends/clear-messages', { friend: friend.id }, accountHeader());
       if (request !== key) return;
-      receive(result);
+      receive(result, undefined, true);
       status.textContent = 'Chat history cleared.';
       draft.focus();
       badgeRequest = undefined;

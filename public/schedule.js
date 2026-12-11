@@ -53,13 +53,26 @@ export function setCheckInCount(checks, day, monday, count) {
 export function trackerStats(tracker, start, end) {
   const first = dateKey(start);
   const last = dateKey(end);
-  const active = tracker.goals.filter(goal => goal?.start <= last && endDate(goal) >= first);
+  const active = [];
   let planned = 0;
   let done = 0;
   let logged = 0;
-  for (const goal of active) {
+  for (const goal of tracker.goals) {
+    if (!goal) continue;
     const goalEnd = endDate(goal);
     const checks = tracker.checks?.[goal.id];
+    const extraDays = new Set();
+    for (const [key, value] of Object.entries(checks || {})) {
+      const day = key.startsWith('day:') ? key.slice(4) : value;
+      if (typeof day !== 'string' || day < first || day > last || (day >= goal.start && day <= goalEnd)) continue;
+      if (checkInCount(checks, day, dateKey(weekFor(parseDate(day))))) extraDays.add(day);
+    }
+    logged += extraDays.size;
+    if (goal.start > last || goalEnd < first) {
+      if (extraDays.size) active.push(goal);
+      continue;
+    }
+    active.push(goal);
     const flexible = !goal.repeat || goal.repeat === 'flex';
     const firstWeek = weekFor(parseDate(goal.start > first ? goal.start : first));
     const lastDay = goalEnd < last ? goalEnd : last;

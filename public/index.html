@@ -99,7 +99,7 @@
       <div id="check-in" role="tabpanel" aria-labelledby="check-in-tab">
         <div class="grid-scroll"><table id="grid" role="table" aria-label="Weekly resolution check-ins"></table></div>
         <div id="overview" class="overview" hidden></div>
-        <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off any day within the resolution’s dates. Each day counts once.</p>
+        <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off any day shown. Each day counts once.</p>
       </div>
       <section id="calendar" role="tabpanel" aria-labelledby="calendar-tab" hidden>
         <div class="calendar-actions">
@@ -319,5 +319,28 @@
     <div class="dialog-actions"><button class="button primary" type="submit">Save sharing</button></div>
   </form>
 </dialog>
+  <dialog id="friend-message-edit-dialog" aria-labelledby="friend-message-edit-title">
+    <form id="friend-message-edit-form" method="dialog">
+      <h2 id="friend-message-edit-title">Edit message</h2>
+      <label for="friend-message-edit-body">Message</label>
+      <textarea id="friend-message-edit-body" rows="3" maxlength="1000" aria-describedby="friend-message-edit-error" required autofocus></textarea>
+      <p id="friend-message-edit-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="button outline" value="cancel" formnovalidate>Cancel</button>
+        <button id="friend-message-edit-save" class="button primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="keep-resolution-dialog" aria-labelledby="keep-resolution-title" aria-describedby="keep-resolution-description">
+    <form method="dialog">
+      <h2 id="keep-resolution-title"></h2>
+      <p id="keep-resolution-description"></p>
+      <div class="dialog-actions">
+        <button class="button outline" value="cancel" autofocus>Cancel</button>
+        <button class="button outline" value="no">No</button>
+        <button class="button primary" value="yes">Yes</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>
