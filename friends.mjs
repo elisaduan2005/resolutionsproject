@@ -1,3 +1,4 @@
+import { checkInMedals, medals as medalCatalog } from './public/medals.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { containsSlur } from './message-moderation.mjs';
 import { addDays, checkInCount, dateKey, endDate, parseDate, trackerStats, weekFor } from './public/schedule.js';
@@ -43,6 +44,13 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       day TEXT NOT NULL,
       PRIMARY KEY (owner, recipient, goal, day),
       FOREIGN KEY (owner, recipient, goal) REFERENCES resolution_shares(owner, recipient, goal) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS account_medals (
+      account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      medal TEXT NOT NULL,
+      detail TEXT NOT NULL DEFAULT '',
+      celebrated INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (account, medal)
     );
     CREATE TABLE IF NOT EXISTS challenge_medals (
       account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -565,7 +573,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return { received, pending };
   }
 
-  async function challengeMedals(account, { timeZone }) {
+  async function challengeMedals(account, { timeZone, milestone, meeting }) {
     let today;
     try {
       if (typeof timeZone !== 'string' || timeZone.length > 100) throw new Error();
@@ -581,21 +589,74 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const hosted = tracker.goals.filter(goal => goal?.challenge || shared.has(goal?.id))
       .map(goal => ({ owner: account, goal, checks: tracker.checks[goal.id] }));
     const { received } = await resolutionInvites(account, false, false);
-    const medals = db.prepare('SELECT owner, goal, title, ended FROM challenge_medals WHERE account = ? ORDER BY ended DESC, title');
-    const earned = new Set((await medals.all(account)).map(row => JSON.stringify([row.owner, row.goal])));
+    const challengeAwards = db.prepare('SELECT owner, goal, title, ended FROM challenge_medals WHERE account = ? ORDER BY ended DESC, title');
+    const earned = new Set((await challengeAwards.all(account)).map(row => JSON.stringify([row.owner, row.goal])));
     const award = db.prepare(`
       INSERT INTO challenge_medals (account, owner, goal, title, ended) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (account, owner, goal) DO NOTHING
     `);
+    const event = db.prepare('INSERT INTO account_medals (account, medal, detail) VALUES (?, ?, ?) ON CONFLICT DO NOTHING');
+    if (milestone !== undefined) {
+      if (typeof milestone !== 'string' || !milestone.trim() || milestone.length > 100) return error(400, 'Enter a milestone up to 100 characters.');
+      await event.run(account, 'big-moment', milestone.trim());
+    }
+    if (meeting !== undefined) {
+      const { owner = account, goal, day } = meeting || {};
+      if (!Number.isSafeInteger(owner) || !resolutionDate(day)) return error(400, 'Choose a shared check-in.');
+      const challenge = [...hosted, ...received].find(entry => entry.owner === owner && entry.goal.id === goal);
+      if (!challenge || !hasCheckIn(challenge.checks, day) || day > today ||
+          !(await challengeGroupMembers(owner, goal)).length) return error(409, 'Check off a day in a joined group challenge first.');
+      await event.run(account, 'group-check', challenge.goal.title);
+    }
+    const progressMedals = checkInMedals([
+      ...tracker.goals.filter(Boolean).map(goal => ({ goal, checks: tracker.checks[goal.id] })), ...received,
+    ], today);
+    const outgoing = await outgoingShares.all(account);
+    if (outgoing.some(share => share.accepted)) progressMedals.add('host');
+    if (await db.prepare('SELECT 1 FROM check_in_photos WHERE author = ? LIMIT 1').get(account)) progressMedals.add('photo');
+    const kudos = await db.prepare(`
+      SELECT count(*) AS total FROM (
+        SELECT owner AS friend FROM resolution_kudos WHERE sender = ?
+        UNION SELECT recipient AS friend FROM challenge_kudos WHERE sender = ?
+      )
+    `).get(account, account);
+    if (kudos.total >= 5) progressMedals.add('kudos');
     for (const { owner, goal, checks } of [...hosted, ...received]) {
-      if (earned.has(JSON.stringify([owner, goal.id])) || !resolutionDate(goal.start)) continue;
+      if (!resolutionDate(goal.start)) continue;
       const end = endDate(goal);
       if (!resolutionDate(end) || end >= today || end < goal.start) continue;
       const { done, planned } = trackerStats({ goals: [goal], checks: { [goal.id]: checks } },
         parseDate(goal.start), parseDate(end));
-      if (planned > 0 && done === planned) await award.run(account, owner, goal.id, goal.title, end);
+      const alreadyEarned = earned.has(JSON.stringify([owner, goal.id]));
+      if (!alreadyEarned && planned > 0 && done === planned) await award.run(account, owner, goal.id, goal.title, end);
+      if (!alreadyEarned && (!planned || done !== planned)) continue;
+      const members = await challengeGroupMembers(owner, goal.id);
+      if (!members.length) continue;
+      progressMedals.add('group-finish');
+      const hostChecks = owner === account ? tracker.checks[goal.id] : (await trackerFor(owner)).checks[goal.id];
+      const groupChecks = [hostChecks];
+      for (const { recipient } of members) groupChecks.push(await challengeChecks(owner, recipient, goal.id));
+      if (groupChecks.every(memberChecks => {
+        const progress = trackerStats({ goals: [goal], checks: { [goal.id]: memberChecks } }, parseDate(goal.start), parseDate(end));
+        return progress.planned > 0 && progress.done === progress.planned;
+      })) progressMedals.add('team');
     }
-    return ok({ medals: await medals.all(account) });
+    const completed = await challengeAwards.all(account);
+    if (completed.length) progressMedals.add('challenge');
+    if (completed.length >= 3) progressMedals.add('three');
+    for (const id of progressMedals) await event.run(account, id, '');
+    const collection = await db.prepare('SELECT medal AS id, detail, celebrated FROM account_medals WHERE account = ?').all(account);
+    return ok({ medals: completed, collection });
+  }
+
+  async function acknowledgeMedals(account, { ids }) {
+    if (!Array.isArray(ids) || ids.length > medalCatalog.length) return error(400, 'Choose earned medals.');
+    const acknowledge = db.prepare('UPDATE account_medals SET celebrated = 1 WHERE account = ? AND medal = ? AND celebrated = 0');
+    const newlyCelebrated = [];
+    for (const medal of medalCatalog) {
+      if (ids.includes(medal.id) && (await acknowledge.run(account, medal.id)).changes) newlyCelebrated.push(medal.id);
+    }
+    return ok({ newlyCelebrated });
   }
 
   async function weeklyShares(account) {
@@ -619,6 +680,14 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
 
   async function challengeChecks(owner, recipient, goal) {
     return Object.fromEntries((await participantChecks.all(owner, recipient, goal)).map(({ day }) => ['day:' + day, 1]));
+  }
+
+  async function challengeGroupMembers(owner, goal) {
+    return db.prepare(`
+      SELECT s.recipient FROM resolution_shares s
+      JOIN friendships f ON f.first_account = min(s.owner, s.recipient) AND f.second_account = max(s.owner, s.recipient)
+      WHERE s.owner = ? AND s.goal = ? AND s.accepted = 1 AND f.accepted = 1
+    `).all(owner, goal);
   }
 
   async function challengeGroup(owner, goal, account) {
@@ -872,6 +941,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
 
   async function update(account, action, data) {
     if (action === 'clear-messages') return clearMessages(account, data);
+    if (action === 'ack-medals') return acknowledgeMedals(account, data);
     if (action === 'challenge-medals') return challengeMedals(account, data);
     if (action === 'check-in-photo') return changeCheckInPhoto(account, data);
     if (action === 'challenge-check') return setChallengeCheck(account, data);

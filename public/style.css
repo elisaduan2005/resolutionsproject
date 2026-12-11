@@ -394,6 +394,15 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .check-in-photo-tile{display:grid;align-content:start;gap:4px}
 .check-in-photo-delete{padding:3px 5px;font-size:11px}
 #account-medals{margin-top:12px}
-#account-medals-list{display:grid;gap:6px;list-style:none;padding:0;margin:8px 0;max-height:180px;overflow:auto}
-#account-medals-list li{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-#account-medals-list small{color:var(--muted)}
+#account-medals-list,#medal-celebration-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;list-style:none;padding:0;margin:8px 0;max-height:320px;overflow:auto}
+.profile-medal{display:grid;justify-items:center;align-content:start;gap:4px;text-align:center;border:1px solid var(--line);border-radius:10px;padding:8px;font-size:12px}
+.medal-badge{display:grid;place-items:center;width:44px;height:44px;border:2px solid color-mix(in srgb,var(--medal-color),#42343e 22%);border-radius:50%;background:var(--medal-color);font-size:21px;filter:grayscale(1)}
+.profile-medal.earned .medal-badge{filter:none}
+.profile-medal > span:not(.medal-badge),.profile-medal small{color:var(--muted)}
+#account-milestone button{margin-top:6px}
+.group-meeting-button{display:block;margin:0 auto 5px;padding:2px 4px;font-size:10px}
+#medal-celebration{position:fixed;overflow:hidden;text-align:center}
+#medal-confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#medal-confetti span{position:absolute;top:-14px;left:var(--confetti-x);width:7px;height:12px;background:var(--confetti-color);animation:medal-confetti 1.75s var(--confetti-delay) ease-in both}
+@keyframes medal-confetti{to{transform:translate(24px,430px) rotate(740deg);opacity:.2}}
+@media(prefers-reduced-motion:reduce){#medal-confetti{display:none}}

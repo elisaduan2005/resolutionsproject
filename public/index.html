@@ -268,9 +268,14 @@
     <p id="account-invite-note" hidden>You’ve been invited to Resolve. Create an account or sign in to accept.</p>
     <p id="account-email" hidden></p>
     <section id="account-medals" aria-labelledby="account-medals-heading" hidden>
-      <h3 id="account-medals-heading">Challenge medals</h3>
+      <h3 id="account-medals-heading">Medals</h3>
       <p id="account-medals-status" role="status"></p>
       <ul id="account-medals-list"></ul>
+      <div id="account-milestone">
+        <label for="milestone-title">Big Moment</label>
+        <input id="milestone-title" maxlength="100" placeholder="What did you accomplish?">
+        <button id="record-milestone" type="button" class="button outline">Record milestone</button>
+      </div>
     </section>
     <div id="credentials">
       <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
@@ -330,6 +335,16 @@
     <div class="dialog-actions"><button class="button primary" type="submit">Save sharing</button></div>
   </form>
 </dialog>
+  <dialog id="medal-celebration" aria-labelledby="medal-celebration-heading">
+    <form method="dialog">
+      <div id="medal-confetti" aria-hidden="true"></div>
+      <h2 id="medal-celebration-heading">Medal unlocked!</h2>
+      <ul id="medal-celebration-list"></ul>
+      <div class="dialog-actions">
+        <button class="button primary">Continue</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="check-in-photo-dialog" aria-labelledby="check-in-photo-title">
     <form id="check-in-photo-form">
       <h2 id="check-in-photo-title">Check-in photo</h2>

@@ -1,6 +1,7 @@
 import { addDays, checkInCount, dateKey, endDate, occurrenceKey, parseDate, progressText, setCheckInCount, trackerStats, weekFor } from './schedule.js';
 import { createFriendsUI } from './friends.js';
 import { compressPhoto } from './friend-messages.js';
+import { medals as medalCatalog } from './medals.js';
 
 const get = id => document.getElementById(id);
 const goalForm = get('goal-form');
@@ -111,7 +112,7 @@ function save() {
   const snapshot = structuredClone(tracker);
   const account = accountHeader();
   saveQueue = saveQueue.then(async () => {
-    try { await api('tracker', snapshot, account); get('status').textContent = ''; }
+    try { await api('tracker', snapshot, account); get('status').textContent = ''; scheduleMedalRefresh(); }
     catch (error) { get('status').textContent = error.message; }
   });
 }
@@ -489,6 +490,7 @@ async function updateVisibleCheckInPhotos(force = false) {
 
 async function writeCheckInPhoto({ owner, goal, day }, photo, headers) {
   await api('friends/check-in-photo', { owner, goal, day, photo }, headers);
+  if (photo) scheduleMedalRefresh();
   checkInPhotoWeeks.delete(dateKey(weekFor(parseDate(day))));
   void updateVisibleCheckInPhotos(true);
 }
@@ -682,6 +684,22 @@ function renderChallenges() {
       input.setAttribute('aria-label', goal.title + ', ' + weekFormat.format(date));
       const photoControl = email ? checkInPhotoControl(goal, date, week, owner) : null;
       if (photoControl) photoControl.hidden = !input.checked;
+      const meeting = peers.length ? element('button', 'button outline group-meeting-button', 'Group meeting') : null;
+      if (meeting) {
+        meeting.type = 'button';
+        meeting.hidden = !input.checked || earnedMedalIds.has('group-check');
+        meeting.onclick = async () => {
+          meeting.disabled = true;
+          try {
+            await saveQueue;
+            await refreshChallengeMedals({ meeting: { owner, goal: goal.id, day } });
+          } catch (error) {
+            get('challenge-status').textContent = error.message;
+          } finally {
+            meeting.disabled = false;
+          }
+        };
+      }
       input.onchange = async () => {
         if (owner === undefined) {
           cell.classList.toggle('marked', input.checked);
@@ -690,6 +708,7 @@ function renderChallenges() {
           updateTotal(tracker.checks[goal.id]);
           save();
           if (photoControl) photoControl.hidden = !input.checked;
+          if (meeting) meeting.hidden = !input.checked || earnedMedalIds.has('group-check');
           void saveQueue.then(() => updateVisibleCheckInPhotos(true));
           return;
         }
@@ -719,6 +738,8 @@ function renderChallenges() {
             void updateVisibleCheckInPhotos(true);
             cell.classList.toggle('marked', checked);
             updateTotal(result.received.find(item => item.owner === owner && item.goal.id === goal.id)?.checks);
+            if (meeting) meeting.hidden = !checked || earnedMedalIds.has('group-check');
+            scheduleMedalRefresh();
           } catch (error) {
             if (weeklyShareRequest !== request) return;
             input.checked = !checked;
@@ -739,6 +760,7 @@ function renderChallenges() {
       label.append(input);
       cell.append(label);
       if (photoControl) cell.append(photoControl);
+      if (meeting) cell.append(meeting);
     }
     const scroll = element('div', 'challenge-grid-wrap');
     scroll.append(grid);
@@ -781,6 +803,7 @@ function renderResolutionInvitations() {
           const result = await api('friends/answer-resolution', { owner: invite.owner, goal: invite.id, accept }, accountHeader());
           if (weeklyShareRequest !== request) return;
           applyWeeklyShares(result);
+          if (accept) scheduleMedalRefresh();
           render();
         } catch (error) {
           if (weeklyShareRequest === request) status.textContent = error.message;
@@ -1085,32 +1108,104 @@ document.querySelectorAll('dialog .close').forEach(button => {
   button.onclick = () => button.closest('dialog').close();
 });
 
-let medalRequest;
+let medalQueue = Promise.resolve();
+let medalRefreshTimer;
+let earnedMedalIds = new Set();
 
-async function refreshChallengeMedals() {
-  if (!email || medalRequest) return;
-  const key = Symbol();
-  medalRequest = key;
-  const status = get('account-medals-status');
-  const list = get('account-medals-list');
-  status.textContent = 'Loading medals…';
-  list.replaceChildren();
-  try {
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-    const { medals } = await api('friends/challenge-medals', { timeZone }, accountHeader());
-    if (medalRequest !== key) return;
-    status.textContent = medals.length ? '' : 'Finish a challenge and meet its check-in target to earn a medal.';
-    list.replaceChildren(...medals.map(medal => {
-      const item = element('li', '', '🏅 ' + medal.title);
-      item.append(element('small', '', weekFormat.format(parseDate(medal.ended))));
-      return item;
-    }));
-  } catch (error) {
-    if (medalRequest === key) status.textContent = error.message;
-  } finally {
-    if (medalRequest === key) medalRequest = undefined;
+function medalTile(medal, earned, detail = '') {
+  const tile = element('li', 'profile-medal' + (earned ? ' earned' : ''));
+  const badge = element('span', 'medal-badge', medal.icon);
+  badge.setAttribute('aria-hidden', 'true');
+  badge.style.setProperty('--medal-color', medal.color);
+  tile.append(badge, element('strong', '', medal.title), element('span', '', earned ? 'Earned' : 'Locked'));
+  tile.append(element('small', '', detail || medal.description));
+  return tile;
+}
+
+function drawMedalCollection(collection = []) {
+  const earned = new Map(collection.map(medal => [medal.id, medal]));
+  earnedMedalIds = new Set(earned.keys());
+  get('account-medals-list').replaceChildren(...medalCatalog.map(medal =>
+    medalTile(medal, earned.has(medal.id), earned.get(medal.id)?.detail)));
+  get('account-milestone').hidden = earned.has('big-moment');
+  if (earned.has('group-check')) {
+    for (const button of document.querySelectorAll('.group-meeting-button')) button.hidden = true;
   }
 }
+
+function celebrateMedals(ids) {
+  const dialog = get('medal-celebration');
+  const list = get('medal-celebration-list');
+  if (!dialog.open) list.replaceChildren();
+  list.append(...medalCatalog.filter(medal => ids.includes(medal.id)).map(medal => medalTile(medal, true)));
+  get('medal-celebration-heading').textContent = list.children.length === 1 ? 'Medal unlocked!' : 'Medals unlocked!';
+  const confetti = get('medal-confetti');
+  const colors = medalCatalog.map(medal => medal.color);
+  confetti.replaceChildren(...Array.from({ length: 32 }, (_, index) => {
+    const piece = element('span');
+    piece.style.setProperty('--confetti-color', colors[index % colors.length]);
+    piece.style.setProperty('--confetti-x', (index * 37 % 100) + '%');
+    piece.style.setProperty('--confetti-delay', (index % 8) * 45 + 'ms');
+    return piece;
+  }));
+  if (!dialog.open) dialog.showModal();
+}
+
+function refreshChallengeMedals(event = {}) {
+  if (!email) return Promise.resolve();
+  const account = email;
+  const headers = accountHeader();
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const request = medalQueue.then(async () => {
+    if (email !== account) return;
+    const { collection } = await api('friends/challenge-medals', { timeZone, ...event }, headers);
+    if (email !== account) return;
+    drawMedalCollection(collection);
+    get('account-medals-status').textContent = earnedMedalIds.size + ' of ' + medalCatalog.length + ' earned';
+    const ids = collection.filter(medal => !medal.celebrated).map(medal => medal.id);
+    if (!ids.length) return;
+    const { newlyCelebrated } = await api('friends/ack-medals', { ids }, headers);
+    if (email === account && newlyCelebrated.length) celebrateMedals(newlyCelebrated);
+  });
+  medalQueue = request.catch(() => {});
+  return request;
+}
+
+function scheduleMedalRefresh() {
+  clearTimeout(medalRefreshTimer);
+  medalRefreshTimer = setTimeout(() => {
+    if (!document.hidden) void refreshChallengeMedals().catch(() => {});
+  }, 1200);
+}
+
+get('milestone-title').onkeydown = event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  get('record-milestone').click();
+};
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && email) scheduleMedalRefresh();
+});
+
+get('record-milestone').onclick = async () => {
+  const button = get('record-milestone');
+  const input = get('milestone-title');
+  const status = get('account-medals-status');
+  if (!input.value.trim()) {
+    status.textContent = 'Enter your milestone.';
+    input.focus();
+    return;
+  }
+  button.disabled = true;
+  try {
+    await refreshChallengeMedals({ milestone: input.value.trim() });
+    input.value = '';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 
 function setupAccount(mode) {
   accountMode = mode;
@@ -1143,7 +1238,7 @@ function openAccount(mode = 'login') {
   accountForm.reset();
   setupAccount(mode);
   get('account-dialog').showModal();
-  void refreshChallengeMedals();
+  if (email) void refreshChallengeMedals().catch(error => { get('account-medals-status').textContent = error.message; });
 }
 get('account').onclick = () => openAccount();
 get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'register' : 'login');
@@ -1154,7 +1249,12 @@ get('google-signup').querySelector('a').onclick = () => {
 };
 function applySession(session) {
   checkInPhotoWeeks.clear();
-  medalRequest = undefined;
+  clearTimeout(medalRefreshTimer);
+  medalQueue = Promise.resolve();
+  drawMedalCollection();
+  get('account-medals-status').textContent = '';
+  get('milestone-title').value = '';
+  if (get('medal-celebration').open) get('medal-celebration').close();
   challengeCheckQueue = Promise.resolve();
   queuedChallengeChecks = 0;
   email = session.email || '';
@@ -1171,6 +1271,7 @@ function applySession(session) {
   category = 'All resolutions';
   render();
   void refreshWeeklyShares();
+  if (email) scheduleMedalRefresh();
 }
 get('delete-account').onclick = async () => {
   if (authPending || !email) return;
@@ -1431,6 +1532,7 @@ function kudosButton(friend, goal, week) {
       const result = await api('friends/kudos', { friend, goal: goal.id, host: goal.host, week, liked }, accountHeader());
       if (writes !== kudosWrites) return;
       update(result);
+      if (liked) scheduleMedalRefresh();
       renderedActivity = undefined;
       status.textContent = liked ? 'Kudos sent for ' + goal.title + '.' : 'Kudos removed for ' + goal.title + '.';
     } catch (error) {
