@@ -88,6 +88,8 @@ let weeklyShares = emptyWeeklyShares;
 let weeklySharesReady = false;
 let weeklyShareRequest;
 let weeklyShareAnswering = false;
+let challengeCheckQueue = Promise.resolve();
+let queuedChallengeChecks = 0;
 let challengeOffset = 0;
 
 async function api(path, data, headers = {}) {
@@ -152,9 +154,13 @@ function repeatLabel(goal) {
   return repeatLabels[repeat];
 }
 
-function stats(start, end) {
+function personalResolutions() {
   const shared = new Set(weeklyShares.outgoing.map(share => share.goal));
-  return trackerStats({ ...tracker, goals: tracker.goals.filter(goal => !goal?.challenge && !shared.has(goal?.id)) }, start, end);
+  return tracker.goals.filter(goal => goal && !goal.challenge && !shared.has(goal.id));
+}
+
+function stats(start, end) {
+  return trackerStats({ ...tracker, goals: personalResolutions() }, start, end);
 }
 
 function renderOverview(start) {
@@ -233,7 +239,7 @@ function render() {
   get('planner-note').hidden = !weekly;
   get('filters').closest('.categories').hidden = !weekly || plannerTab !== 'check-in';
   const progress = stats(start, end);
-  const { active, planned, done: completed } = progress;
+  const { planned, done: completed } = progress;
   const percentage = planned ? Math.round(100 * completed / planned) : 0;
   get('percent').textContent = percentage + '%';
   const flower = get('flower');
@@ -244,7 +250,7 @@ function render() {
   get('progress-copy').textContent = progressText(progress);
   if (plannerTab !== 'check-in') return;
   if (!weekly) { renderOverview(start); return; }
-  const rows = active.map(goal => ({ goal }));
+  const rows = personalResolutions().map(goal => ({ goal }));
   const filters = ['All resolutions', ...Object.keys(categories)];
   get('filters').replaceChildren(...filters.map(name => {
     const button = element('button', 'filter');
@@ -638,35 +644,48 @@ function renderChallenges() {
           void saveQueue.then(() => updateVisibleCheckInPhotos(true));
           return;
         }
-        if (weeklyShareAnswering) {
+        const status = get('challenge-status');
+        if (weeklyShareAnswering && !queuedChallengeChecks) {
           input.checked = !input.checked;
+          status.textContent = 'Wait for the current challenge update to finish.';
           return;
         }
-        const request = Symbol();
-        weeklyShareRequest = request;
-        weeklyShareAnswering = true;
-        get('challenge-status').textContent = '';
-        input.disabled = true;
-        try {
-          const result = await api('friends/challenge-check', { owner, goal: goal.id, day, checked: input.checked }, accountHeader());
-          if (weeklyShareRequest !== request) return;
-          applyWeeklyShares(result);
-          if (photoControl) photoControl.hidden = !input.checked;
-          void updateVisibleCheckInPhotos(true);
-          cell.classList.toggle('marked', input.checked);
-          updateTotal(result.received.find(item => item.owner === owner && item.goal.id === goal.id)?.checks);
-          if (!input.isConnected && plannerTab === 'friend-resolutions') renderChallenges();
-        } catch (error) {
-          if (weeklyShareRequest !== request) return;
-          input.checked = !input.checked;
-          get('challenge-status').textContent = error.message;
-        } finally {
-          if (weeklyShareRequest === request) {
-            weeklyShareRequest = undefined;
-            weeklyShareAnswering = false;
-            input.disabled = false;
-          }
+        if (!queuedChallengeChecks) {
+          weeklyShareRequest = Symbol();
+          weeklyShareAnswering = true;
+          status.textContent = '';
         }
+        const request = weeklyShareRequest;
+        const headers = accountHeader();
+        const checked = input.checked;
+        queuedChallengeChecks++;
+        input.disabled = true;
+        challengeCheckQueue = challengeCheckQueue.then(async () => {
+          if (weeklyShareRequest !== request) return;
+          try {
+            const result = await api('friends/challenge-check', { owner, goal: goal.id, day, checked }, headers);
+            if (weeklyShareRequest !== request) return;
+            applyWeeklyShares(result);
+            if (photoControl) photoControl.hidden = !checked;
+            void updateVisibleCheckInPhotos(true);
+            cell.classList.toggle('marked', checked);
+            updateTotal(result.received.find(item => item.owner === owner && item.goal.id === goal.id)?.checks);
+          } catch (error) {
+            if (weeklyShareRequest !== request) return;
+            input.checked = !checked;
+            status.textContent = error.message;
+          } finally {
+            if (weeklyShareRequest === request) {
+              input.disabled = false;
+              queuedChallengeChecks--;
+              if (!queuedChallengeChecks) {
+                weeklyShareRequest = undefined;
+                weeklyShareAnswering = false;
+              }
+              if (!input.isConnected && plannerTab === 'friend-resolutions') renderChallenges();
+            }
+          }
+        });
       };
       label.append(input);
       cell.append(label);
@@ -1056,6 +1075,8 @@ get('google-signup').querySelector('a').onclick = () => {
 };
 function applySession(session) {
   checkInPhotoWeeks.clear();
+  challengeCheckQueue = Promise.resolve();
+  queuedChallengeChecks = 0;
   email = session.email || '';
   tracker = session.tracker || guestTracker();
   weeklyShares = emptyWeeklyShares;
