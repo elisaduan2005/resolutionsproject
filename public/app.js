@@ -1109,21 +1109,26 @@ function showActivity(visible) {
   if (account) void refreshActivity();
 }
 
-function drawLeaderboard(activity) {
-  const ranked = activity.map(({ username, goals }) => ({
+function drawLeaderboard(activity, ownLogged) {
+  const scores = activity.map(({ username, goals }) => ({
     username,
     logged: goals.reduce((sum, goal) => sum + goal.logged, 0),
-  })).filter(entry => entry.logged > 0).sort((a, b) => b.logged - a.logged || a.username.localeCompare(b.username)).slice(0, 3);
-  get('activity-leaderboard').hidden = !activity.length;
+  }));
+  scores.push({ username: 'You', logged: ownLogged, own: true });
+  const ranked = scores.filter(entry => entry.logged > 0)
+    .sort((a, b) => b.logged - a.logged || a.username.localeCompare(b.username));
+  const visible = ranked.map((entry, index) => ({ ...entry, place: index + 1 }))
+    .filter(entry => entry.place <= 3 || entry.own);
+  get('activity-leaderboard').hidden = false;
   get('activity-no-ranks').hidden = Boolean(ranked.length);
-  get('activity-ranks').replaceChildren(...ranked.map(({ username, logged }, index) => {
+  get('activity-ranks').replaceChildren(...visible.map(({ username, logged, own, place }) => {
     const row = element('li');
-    const medal = element('span', '', ['🥇', '🥈', '🥉'][index]);
-    medal.setAttribute('role', 'img');
-    medal.setAttribute('aria-label', 'Place ' + (index + 1));
+    row.value = place;
+    const rank = element('span', '', ['🥇', '🥈', '🥉'][place - 1] ?? '#' + place);
+    rank.setAttribute('aria-label', 'Place ' + place);
     const score = element('strong', '', logged);
     score.setAttribute('aria-label', progressText({ logged }));
-    row.append(medal, element('span', '', '@' + username), score);
+    row.append(rank, element('span', '', own ? 'You' : '@' + username), score);
     return row;
   }));
 }
@@ -1257,14 +1262,14 @@ async function refreshActivity() {
   const request = api('friends/activity?' + query, undefined, accountHeader());
   activityRequest = request;
   try {
-    const { activity, received, earliest } = await request;
+    const { activity, received, earliest, ownLogged = 0 } = await request;
     if (activityRequest !== request || dateKey(weekFor(new Date())) !== week) return;
-    const snapshot = JSON.stringify([week, activity, received, earliest]);
+    const snapshot = JSON.stringify([week, activity, received, earliest, ownLogged]);
     if (snapshot === renderedActivity) return;
     renderedActivity = snapshot;
     get('activity-week').textContent = rangeFormat.format(monday) + ' – ' + weekFormat.format(addDays(monday, 6));
     get('activity-status').textContent = activity.length ? '' : 'No friends yet. Use Add friend to get started.';
-    drawLeaderboard(activity);
+    drawLeaderboard(activity, ownLogged);
     get('activity-list').replaceChildren(...activitySections(activity, received, week));
     const access = JSON.stringify(activity.map(friend => [friend.id, friend.goals.map(goal => [goal.host, goal.id])]));
     if (activityHistory.week !== week || activityHistory.access !== access || activityHistory.earliest !== earliest) {

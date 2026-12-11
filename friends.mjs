@@ -370,7 +370,8 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const starts = [...activity.flatMap(friend => friend.goals).flatMap(goal => [goal.start, goal.earliestKudos]),
       ...own.map(goal => goal.earliestKudos)].filter(resolutionDate);
     const earliest = starts.reduce((first, day) => day < first ? day : first, week < firstActivityWeek ? week : firstActivityWeek);
-    return ok({ activity, received, earliest: dateKey(weekFor(parseDate(earliest))) });
+    const ownLogged = own.reduce((sum, goal) => sum + goal.logged, 0);
+    return ok({ activity, received, ownLogged, earliest: dateKey(weekFor(parseDate(earliest))) });
   }
 
   async function setKudos(account, { friend, goal, week, liked, host }) {
