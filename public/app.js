@@ -389,12 +389,13 @@ function renderChallenges() {
       goal, checks: tracker.checks[goal.id],
       detail: own.get(goal.id)?.map(share => '@' + share.username + (share.accepted ? '' : ' (invited)')).join(', ') || 'No participants yet.',
       peers: own.get(goal.id)?.filter(share => share.accepted) || [],
+      groupSize: 1 + (own.get(goal.id)?.length ?? 0),
     })),
-    ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks, peers = [] }) => ({
-      goal, owner, checks, detail: 'Hosted by @' + username, peers: [{ username, checks: hostChecks }, ...peers],
+    ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks, peers = [], groupSize = peers.length + 2 }) => ({
+      goal, owner, checks, detail: 'Hosted by @' + username, peers: [{ username, checks: hostChecks }, ...peers], groupSize,
     })),
   ];
-  const cards = challenges.map(({ goal, owner, checks, detail, peers }) => {
+  const cards = challenges.map(({ goal, owner, checks, detail, peers, groupSize }) => {
     const card = element('article', 'challenge-card');
     const header = element('div', 'friend-resolutions-header');
     const name = element('h4', '', goal.title);
@@ -428,9 +429,8 @@ function renderChallenges() {
     const updateTotal = current => {
       const personal = progressFor(current);
       personalFlower.update(personal);
-      const group = { planned: personal.planned, done: personal.done, logged: personal.logged };
+      const group = { ...personal, planned: personal.planned * groupSize };
       for (const progress of peerProgress) {
-        group.planned += progress.planned;
         group.done += progress.done;
         group.logged += progress.logged;
       }
@@ -1087,6 +1087,7 @@ plannerTabs.forEach((tab, index) => {
 let activityAccount;
 let activityRequest;
 let renderedActivity;
+let leaderboardWeek;
 let activityHistory = {};
 let kudosWrites = new Set();
 
@@ -1097,6 +1098,7 @@ function showActivity(visible) {
   activityAccount = account;
   activityRequest = undefined;
   renderedActivity = undefined;
+  leaderboardWeek = undefined;
   kudosWrites = new Set();
   get('activity-list').replaceChildren();
   resetActivityHistory();
@@ -1245,12 +1247,18 @@ async function refreshActivity() {
   if (!activityAccount || document.hidden || activityRequest || kudosWrites.size) return;
   const monday = weekFor(new Date());
   const week = dateKey(monday);
+  if (leaderboardWeek !== week) {
+    leaderboardWeek = week;
+    get('activity-leaderboard').hidden = true;
+    get('activity-ranks').replaceChildren();
+    get('activity-leaderboard-week').textContent = weekFormat.formatRange(monday, addDays(monday, 6));
+  }
   const query = new URLSearchParams({ week });
   const request = api('friends/activity?' + query, undefined, accountHeader());
   activityRequest = request;
   try {
     const { activity, received, earliest } = await request;
-    if (activityRequest !== request) return;
+    if (activityRequest !== request || dateKey(weekFor(new Date())) !== week) return;
     const snapshot = JSON.stringify([week, activity, received, earliest]);
     if (snapshot === renderedActivity) return;
     renderedActivity = snapshot;
@@ -1276,6 +1284,7 @@ async function refreshActivity() {
 }
 setInterval(refreshActivity, 30_000);
 document.addEventListener('visibilitychange', refreshActivity);
+window.addEventListener('focus', refreshActivity);
 
 const calendarStatus = get('calendar-status');
 const calendarGrid = get('calendar-grid');

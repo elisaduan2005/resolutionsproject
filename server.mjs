@@ -424,6 +424,13 @@ createServer(async (req, res) => {
       const { status, body } = await friends.unread(account.id);
       return json(res, status, body);
     }
+    if (req.method === 'GET' && path === '/api/friends/message-photo') {
+      const id = Number(new URL(req.url, 'http://localhost').searchParams.get('id'));
+      const photo = account && await friends.messagePhoto(account.id, id);
+      if (!photo) return json(res, 404, { error: 'Photo not found.' });
+      res.writeHead(200, { ...securityHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
+      return res.end(photo);
+    }
     if (req.method === 'GET' && path === '/api/friends/messages') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see messages.' });
       const parameters = new URL(req.url, 'http://localhost').searchParams;

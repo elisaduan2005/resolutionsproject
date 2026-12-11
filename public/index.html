@@ -145,8 +145,14 @@
                 <form id="friend-message-form" action="/api/friends/messages" method="post">
                   <label for="friend-message-body">Message</label>
                   <div class="friend-message-compose">
-                    <textarea id="friend-message-body" aria-describedby="friend-message-flag" name="body" rows="2" maxlength="1000" required></textarea>
+                    <textarea id="friend-message-body" aria-describedby="friend-message-flag" name="body" rows="2" maxlength="1000"></textarea>
                     <button class="button primary" type="submit">Send</button>
+                  </div>
+                  <div class="friend-photo-controls">
+                    <button id="friend-message-photo-choose" class="button outline" type="button">Attach photo</button>
+                    <input id="friend-message-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+                    <span id="friend-message-photo-name" role="status"></span>
+                    <button id="friend-message-photo-remove" class="button outline" type="button" hidden>Remove photo</button>
                   </div>
                   <p id="friend-message-flag" role="alert"></p>
                 </form>
@@ -188,7 +194,7 @@
         <div class="activity-layout">
           <aside id="activity-leaderboard" class="activity-leaderboard" aria-labelledby="activity-leaderboard-heading" hidden>
             <h3 id="activity-leaderboard-heading">Weekly leaderboard</h3>
-            <p>Ranked by check-ins logged</p>
+            <p id="activity-leaderboard-week"></p>
             <ol id="activity-ranks"></ol>
             <p id="activity-no-ranks" hidden>No check-ins yet this week.</p>
           </aside>
@@ -323,7 +329,7 @@
     <form id="friend-message-edit-form" method="dialog">
       <h2 id="friend-message-edit-title">Edit message</h2>
       <label for="friend-message-edit-body">Message</label>
-      <textarea id="friend-message-edit-body" rows="3" maxlength="1000" aria-describedby="friend-message-edit-error" required autofocus></textarea>
+      <textarea id="friend-message-edit-body" rows="3" maxlength="1000" aria-describedby="friend-message-edit-error" autofocus></textarea>
       <p id="friend-message-edit-error" role="alert"></p>
       <div class="dialog-actions">
         <button class="button outline" value="cancel" formnovalidate>Cancel</button>
