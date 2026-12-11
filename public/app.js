@@ -228,10 +228,9 @@ function render() {
   if (weekly && (jumpDate.value < dates[0] || jumpDate.value > dates[6])) {
     jumpDate.value = offset ? dates[0] : todayKey;
   }
-  const trackerReady = !email || weeklySharesReady;
-  get('grid').parentElement.hidden = !weekly || !trackerReady;
-  get('overview').hidden = weekly || !trackerReady;
-  get('planner-note').hidden = !weekly || !trackerReady;
+  get('grid').parentElement.hidden = !weekly;
+  get('overview').hidden = weekly;
+  get('planner-note').hidden = !weekly;
   get('filters').closest('.categories').hidden = !weekly || plannerTab !== 'check-in';
   const progress = stats(start, end);
   const { active, planned, done: completed } = progress;
@@ -243,7 +242,7 @@ function render() {
   flower.style.setProperty('--bloom', planned ? 0.38 + 0.62 * growth : 0.38);
   flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
   get('progress-copy').textContent = progressText(progress);
-  if (plannerTab !== 'check-in' || !trackerReady) return;
+  if (plannerTab !== 'check-in') return;
   if (!weekly) { renderOverview(start); return; }
   const rows = active.map(goal => ({ goal }));
   const filters = ['All resolutions', ...Object.keys(categories)];
@@ -350,22 +349,27 @@ function checkInPhotoControl(goal, date, week, owner) {
   const description = goal.title + ', ' + weekFormat.format(date);
   button.setAttribute('aria-label', 'Add photo for ' + description);
   const day = dateKey(date);
-  Object.assign(button.dataset, { photoWeek: week, photoGoal: goal.id, photoDay: day, photoOwner: owner ?? '' });
+  Object.assign(button.dataset, { photoWeek: week, photoGoal: goal.id, photoDay: day, photoOwner: owner ?? '', photoDescription: description });
   button.onclick = () => {
     const dialog = get('check-in-photo-dialog');
     if (!dialog || dialog.open || savingCheckInPhoto) return;
-    const result = checkInPhotoWeeks.get(week)?.result;
-    const existing = result?.photos.find(photo => photo.author === result.account && photo.owner === (owner ?? result.account) &&
-      photo.goal === goal.id && photo.day === day);
     selectedCheckInPhoto = { owner, goal: goal.id, day };
     get('check-in-photo-form').reset();
     get('check-in-photo-heading').textContent = description;
-    get('check-in-photo-preview').replaceChildren(...(existing ? [checkInPhotoLink(existing, false)] : []));
-    get('check-in-photo-remove').hidden = !existing;
+    syncCheckInPhotoDialog(checkInPhotoWeeks.get(week)?.result);
     get('check-in-photo-status').textContent = '';
     dialog.showModal();
+    void updateVisibleCheckInPhotos();
   };
   return button;
+}
+
+function syncCheckInPhotoDialog(result) {
+  const { owner, goal, day } = selectedCheckInPhoto;
+  const existing = result?.photos.find(photo => photo.author === result.account &&
+    photo.owner === (owner ?? result.account) && photo.goal === goal && photo.day === day);
+  get('check-in-photo-preview').replaceChildren(...(existing ? [checkInPhotoLink(existing, false)] : []));
+  get('check-in-photo-remove').hidden = !existing;
 }
 
 function checkInPhotoGallery(goal, week, owner, author) {
@@ -399,6 +403,8 @@ function drawCheckInPhotos(node, result) {
   if (photoDay) {
     const existing = photos.some(photo => photo.author === result.account && photo.day === photoDay);
     node.textContent = existing ? 'Photo' : '+';
+    const description = node.dataset.photoDescription;
+    node.setAttribute('aria-label', (existing ? 'Manage photo for ' : 'Add photo for ') + description);
     return;
   }
   const visible = photoAuthor ? photos.filter(photo => photo.author === Number(photoAuthor)) : photos;
@@ -431,6 +437,10 @@ async function updateVisibleCheckInPhotos(force = false) {
       const result = await entry.request;
       if (checkInPhotoWeeks.get(week) !== entry) return;
       entry.result = result;
+      if (!savingCheckInPhoto && get('check-in-photo-dialog')?.open && selectedCheckInPhoto?.day &&
+          week === dateKey(weekFor(parseDate(selectedCheckInPhoto.day)))) {
+        syncCheckInPhotoDialog(result);
+      }
       for (const node of panel.querySelectorAll('[data-photo-week]')) {
         if (node.dataset.photoWeek === week) drawCheckInPhotos(node, result);
       }
@@ -463,12 +473,15 @@ async function saveCheckInPhoto(remove) {
   status.textContent = remove ? 'Removing photo…' : 'Saving photo…';
   try {
     const photo = remove ? null : await compressPhoto(file);
-    await saveQueue;
+    if (!remove) await saveQueue;
     if (email !== account) return;
     await api('friends/check-in-photo', { ...selection, photo }, headers);
     if (email !== account) return;
     checkInPhotoWeeks.delete(dateKey(weekFor(parseDate(selection.day))));
-    dialog.close();
+    if (remove) {
+      syncCheckInPhotoDialog();
+      status.textContent = 'Photo removed. Your check-in is still checked.';
+    } else dialog.close();
     void updateVisibleCheckInPhotos(true);
   } catch (error) {
     status.textContent = error instanceof DOMException ? 'This photo could not be opened.' : error.message;
