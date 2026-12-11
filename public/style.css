@@ -389,3 +389,11 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .check-in-photo-gallery img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px}
 #check-in-photo-preview:empty,#check-in-photo-status:empty{display:none}
 #check-in-photo-file{max-width:100%}
+
+.challenge-card .challenge-countdown{font-weight:700;color:var(--accent)}
+.check-in-photo-tile{display:grid;align-content:start;gap:4px}
+.check-in-photo-delete{padding:3px 5px;font-size:11px}
+#account-medals{margin-top:12px}
+#account-medals-list{display:grid;gap:6px;list-style:none;padding:0;margin:8px 0;max-height:180px;overflow:auto}
+#account-medals-list li{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#account-medals-list small{color:var(--muted)}

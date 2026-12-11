@@ -417,7 +417,35 @@ function drawCheckInPhotos(node, result) {
   const ids = visible.map(photo => photo.id).join(',');
   if (node.dataset.photoIds === ids) return;
   node.dataset.photoIds = ids;
-  node.replaceChildren(...visible.map(photo => checkInPhotoLink(photo)));
+  node.replaceChildren(...visible.map(photo => {
+    const tile = element('div', 'check-in-photo-tile');
+    tile.append(checkInPhotoLink(photo));
+    if (!photoAuthor && photo.author === result.account) {
+      const remove = element('button', 'button outline check-in-photo-delete', 'Delete photo');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Delete photo for ' + weekFormat.format(parseDate(photo.day)));
+      remove.onclick = async () => {
+        if (!email || !confirm('Delete this photo? Your check-in will stay checked.')) return;
+        const account = email;
+        const status = get('challenge-status');
+        remove.disabled = true;
+        try {
+          await writeCheckInPhoto(photo, null, accountHeader());
+          if (email === account) {
+            tile.remove();
+            node.hidden = !node.childElementCount;
+            status.textContent = 'Photo deleted.';
+          }
+        } catch (error) {
+          if (email === account) status.textContent = error.message;
+        } finally {
+          remove.disabled = false;
+        }
+      };
+      tile.append(remove);
+    }
+    return tile;
+  }));
   node.hidden = !visible.length;
 }
 
@@ -459,6 +487,12 @@ async function updateVisibleCheckInPhotos(force = false) {
   }));
 }
 
+async function writeCheckInPhoto({ owner, goal, day }, photo, headers) {
+  await api('friends/check-in-photo', { owner, goal, day, photo }, headers);
+  checkInPhotoWeeks.delete(dateKey(weekFor(parseDate(day))));
+  void updateVisibleCheckInPhotos(true);
+}
+
 async function saveCheckInPhoto(remove) {
   if (!email || savingCheckInPhoto || !selectedCheckInPhoto) return;
   const dialog = get('check-in-photo-dialog');
@@ -481,14 +515,12 @@ async function saveCheckInPhoto(remove) {
     const photo = remove ? null : await compressPhoto(file);
     if (!remove) await saveQueue;
     if (email !== account) return;
-    await api('friends/check-in-photo', { ...selection, photo }, headers);
+    await writeCheckInPhoto(selection, photo, headers);
     if (email !== account) return;
-    checkInPhotoWeeks.delete(dateKey(weekFor(parseDate(selection.day))));
     if (remove) {
       syncCheckInPhotoDialog();
       status.textContent = 'Photo removed. Your check-in is still checked.';
     } else dialog.close();
-    void updateVisibleCheckInPhotos(true);
   } catch (error) {
     status.textContent = error instanceof DOMException ? 'This photo could not be opened.' : error.message;
   } finally {
@@ -542,6 +574,18 @@ function challengeFlower(label, group = false) {
     },
   };
 }
+
+function updateChallengeCountdowns() {
+  const today = dateKey(new Date());
+  for (const countdown of get('challenge-check-ins').querySelectorAll('[data-challenge-end]')) {
+    const days = (Date.parse(countdown.dataset.challengeEnd) - Date.parse(today)) / 86_400_000;
+    countdown.textContent = days < 0 ? 'Challenge ended' : days === 0 ? 'Challenge ends today'
+      : 'Challenge ends in ' + days + (days === 1 ? ' day' : ' days');
+  }
+}
+
+setInterval(updateChallengeCountdowns, 60_000);
+document.addEventListener('visibilitychange', updateChallengeCountdowns);
 
 function renderChallenges() {
   queueMicrotask(updateVisibleCheckInPhotos);
@@ -610,12 +654,17 @@ function renderChallenges() {
       groupFlower.update(group);
     };
     updateTotal(checks);
+    const end = endDate(goal);
     card.append(header, element('p', '', detail));
+    if (end && Number.isFinite(Date.parse(end))) {
+      const countdown = element('p', 'challenge-countdown');
+      countdown.dataset.challengeEnd = end;
+      card.append(countdown);
+    }
     const grid = element('table', 'challenge-grid');
     grid.setAttribute('aria-label', goal.title + ' weekly check-ins');
     const headings = grid.createTHead().insertRow();
     const days = grid.createTBody().insertRow();
-    const end = endDate(goal);
     for (let index = 0; index < 7; index++) {
       const date = addDays(monday, index);
       const day = dateKey(date);
@@ -701,6 +750,7 @@ function renderChallenges() {
     return card;
   });
   get('challenge-list').replaceChildren(...(cards.length ? cards : [element('p', '', 'No shared challenges yet.')]));
+  updateChallengeCountdowns();
 }
 
 get('challenge-previous').onclick = () => { challengeOffset--; renderChallenges(); };
@@ -1035,6 +1085,33 @@ document.querySelectorAll('dialog .close').forEach(button => {
   button.onclick = () => button.closest('dialog').close();
 });
 
+let medalRequest;
+
+async function refreshChallengeMedals() {
+  if (!email || medalRequest) return;
+  const key = Symbol();
+  medalRequest = key;
+  const status = get('account-medals-status');
+  const list = get('account-medals-list');
+  status.textContent = 'Loading medals…';
+  list.replaceChildren();
+  try {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const { medals } = await api('friends/challenge-medals', { timeZone }, accountHeader());
+    if (medalRequest !== key) return;
+    status.textContent = medals.length ? '' : 'Finish a challenge and meet its check-in target to earn a medal.';
+    list.replaceChildren(...medals.map(medal => {
+      const item = element('li', '', '🏅 ' + medal.title);
+      item.append(element('small', '', weekFormat.format(parseDate(medal.ended))));
+      return item;
+    }));
+  } catch (error) {
+    if (medalRequest === key) status.textContent = error.message;
+  } finally {
+    if (medalRequest === key) medalRequest = undefined;
+  }
+}
+
 function setupAccount(mode) {
   accountMode = mode;
   get('account-error').textContent = '';
@@ -1044,6 +1121,7 @@ function setupAccount(mode) {
   get('account-heading').textContent = heading;
   get('account-email').hidden = !signedIn;
   get('account-email').textContent = email;
+  get('account-medals').hidden = !signedIn;
   get('account-invite-note').hidden = signedIn || !friendsUI.hasInvite();
   get('credentials').hidden = signedIn;
   get('google-signup').hidden = signedIn;
@@ -1065,6 +1143,7 @@ function openAccount(mode = 'login') {
   accountForm.reset();
   setupAccount(mode);
   get('account-dialog').showModal();
+  void refreshChallengeMedals();
 }
 get('account').onclick = () => openAccount();
 get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'register' : 'login');
@@ -1075,6 +1154,7 @@ get('google-signup').querySelector('a').onclick = () => {
 };
 function applySession(session) {
   checkInPhotoWeeks.clear();
+  medalRequest = undefined;
   challengeCheckQueue = Promise.resolve();
   queuedChallengeChecks = 0;
   email = session.email || '';
