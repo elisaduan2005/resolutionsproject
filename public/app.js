@@ -1457,7 +1457,8 @@ let activityAccount;
 let activityRequest;
 let renderedActivity;
 let leaderboardWeek;
-let activityHistory = {};
+let selectedActivityWeek;
+let earliestActivityWeek;
 let kudosWrites = new Set();
 
 function showActivity(visible) {
@@ -1470,7 +1471,10 @@ function showActivity(visible) {
   leaderboardWeek = undefined;
   kudosWrites = new Set();
   get('activity-list').replaceChildren();
-  resetActivityHistory();
+  selectedActivityWeek = undefined;
+  earliestActivityWeek = undefined;
+  get('activity-week-controls').hidden = !account;
+  get('activity-previous').disabled = get('activity-current').disabled = get('activity-next').disabled = true;
   get('activity-leaderboard').hidden = true;
   get('activity-week').textContent = '';
   get('activity-kudos-status').textContent = '';
@@ -1525,12 +1529,13 @@ function kudosButton(friend, goal, week) {
       update(result);
       if (liked) scheduleMedalRefresh();
       renderedActivity = undefined;
-      status.textContent = liked ? 'Kudos sent for ' + goal.title + '.' : 'Kudos removed for ' + goal.title + '.';
+      if (button.isConnected) status.textContent = liked ? 'Kudos sent for ' + goal.title + '.' : 'Kudos removed for ' + goal.title + '.';
     } catch (error) {
-      if (writes === kudosWrites) status.textContent = error.message;
+      if (writes === kudosWrites && button.isConnected) status.textContent = error.message;
     } finally {
       writes.delete(button);
       button.disabled = false;
+      if (writes === kudosWrites && (selectedActivityWeek ?? currentActivityWeek()) !== week) void refreshActivity();
     }
   };
   return button;
@@ -1540,8 +1545,7 @@ function activitySections(activity, received, week, historical = false) {
   queueMicrotask(updateVisibleCheckInPhotos);
   const sections = activity.map(({ id, username, goals }) => {
     if (historical) goals = goals.filter(goal => goal.planned || goal.logged || goal.kudos);
-    if (historical && !goals.length) return null;
-    const section = element('section', 'friend-resolutions');
+    const section = element('section', 'activity-card');
     section.append(element('h3', '', '@' + username));
     const list = element('ul', 'friends-list');
     for (const goal of goals) {
@@ -1559,11 +1563,11 @@ function activitySections(activity, received, week, historical = false) {
       row.append(checkInPhotoGallery(goal.id, week, goal.host ?? id, id));
       list.append(row);
     }
-    section.append(goals.length ? list : element('p', '', 'No visible resolutions.'));
+    section.append(goals.length ? list : element('p', '', historical ? 'No activity this week.' : 'No visible resolutions.'));
     return section;
-  }).filter(Boolean);
+  });
   if (received?.length) {
-    const section = element('section', 'friend-resolutions');
+    const section = element('section', 'activity-card activity-received');
     const list = element('ul', 'friends-list');
     for (const goal of received) {
       const row = element('li');
@@ -1576,55 +1580,42 @@ function activitySections(activity, received, week, historical = false) {
   return sections;
 }
 
-function resetActivityHistory(state = {}) {
-  activityHistory = state;
-  get('activity-history').replaceChildren();
-  get('activity-history-status').textContent = '';
-  const earlier = get('activity-earlier');
-  earlier.hidden = !state.earliest || state.next < state.earliest;
-  earlier.disabled = false;
+function currentActivityWeek() {
+  return dateKey(weekFor(new Date()));
 }
 
-async function loadEarlierActivity() {
-  const state = activityHistory;
-  const button = get('activity-earlier');
-  if (!activityAccount || button.hidden || button.disabled) return;
-  button.disabled = true;
-  const status = get('activity-history-status');
-  status.textContent = '';
-  try {
-    const week = state.next;
-    const query = new URLSearchParams({ week });
-    const { activity, received } = await api('friends/activity?' + query, undefined, accountHeader());
-    if (state !== activityHistory) return;
-    const monday = parseDate(week);
-    const section = element('section', 'activity-history-week');
-    section.append(element('h3', '', weekFormat.formatRange(monday, addDays(monday, 6))));
-    const entries = activitySections(activity, received, week, true);
-    section.append(...(entries.length ? entries : [element('p', '', 'No activity this week.')]));
-    get('activity-history').append(section);
-    state.next = dateKey(addDays(monday, -7));
-    button.hidden = state.next < state.earliest;
-  } catch (error) {
-    if (state === activityHistory) status.textContent = error.message;
-  } finally {
-    if (state === activityHistory) button.disabled = false;
-  }
+function updateActivityWeekControls(week, current) {
+  get('activity-previous').disabled = !earliestActivityWeek || week <= earliestActivityWeek;
+  get('activity-current').disabled = get('activity-next').disabled = week >= current;
 }
 
-get('activity-earlier').onclick = loadEarlierActivity;
-if ('IntersectionObserver' in window) {
-  const olderWeeks = new IntersectionObserver(entries => {
-    if (entries.some(entry => entry.isIntersecting)) void loadEarlierActivity();
-  });
-  olderWeeks.observe(get('activity-earlier'));
+function navigateActivityWeek(direction) {
+  if (!activityAccount) return;
+  const current = currentActivityWeek();
+  const viewed = selectedActivityWeek ?? current;
+  const next = direction ? dateKey(addDays(parseDate(viewed), direction * 7)) : current;
+  if (next > current || (earliestActivityWeek && next < earliestActivityWeek) || next === viewed) return;
+  selectedActivityWeek = next === current ? undefined : next;
+  activityRequest = undefined;
+  renderedActivity = undefined;
+  void refreshActivity();
 }
+
+get('activity-previous').onclick = () => navigateActivityWeek(-1);
+get('activity-current').onclick = () => navigateActivityWeek(0);
+get('activity-next').onclick = () => navigateActivityWeek(1);
 
 async function refreshActivity() {
   if (!activityAccount || document.hidden || activityRequest || kudosWrites.size) return;
-  const monday = weekFor(new Date());
-  const week = dateKey(monday);
+  const current = currentActivityWeek();
+  const week = selectedActivityWeek ?? current;
+  const monday = parseDate(week);
+  updateActivityWeekControls(week, current);
   if (leaderboardWeek !== week) {
+    get('activity-list').replaceChildren();
+    get('activity-week').textContent = weekFormat.formatRange(monday, addDays(monday, 6));
+    get('activity-status').textContent = 'Loading activity…';
+    get('activity-kudos-status').textContent = '';
     leaderboardWeek = week;
     get('activity-leaderboard').hidden = true;
     get('activity-ranks').replaceChildren();
@@ -1635,24 +1626,20 @@ async function refreshActivity() {
   activityRequest = request;
   try {
     const { activity, received, earliest, ownLogged = 0 } = await request;
-    if (activityRequest !== request || dateKey(weekFor(new Date())) !== week) return;
+    if (activityRequest !== request || (selectedActivityWeek ?? currentActivityWeek()) !== week) return;
+    earliestActivityWeek = earliest;
+    updateActivityWeekControls(week, currentActivityWeek());
     const snapshot = JSON.stringify([week, activity, received, earliest, ownLogged]);
     if (snapshot === renderedActivity) return;
     renderedActivity = snapshot;
     get('activity-week').textContent = rangeFormat.format(monday) + ' – ' + weekFormat.format(addDays(monday, 6));
     get('activity-status').textContent = activity.length ? '' : 'No friends yet. Use Add friend to get started.';
     drawLeaderboard(activity, ownLogged);
-    get('activity-list').replaceChildren(...activitySections(activity, received, week));
-    const access = JSON.stringify(activity.map(friend => [friend.id, friend.goals.map(goal => [goal.host, goal.id])]));
-    if (activityHistory.week !== week || activityHistory.access !== access || activityHistory.earliest !== earliest) {
-      resetActivityHistory({ week, access, earliest, next: dateKey(addDays(monday, -7)) });
-      if (!get('activity-earlier').hidden) void loadEarlierActivity();
-    }
+    get('activity-list').replaceChildren(...activitySections(activity, received, week, week !== current));
   } catch (error) {
     if (activityRequest !== request) return;
     renderedActivity = undefined;
     get('activity-list').replaceChildren();
-    resetActivityHistory();
     get('activity-leaderboard').hidden = true;
     get('activity-status').textContent = error.message;
   } finally {

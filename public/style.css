@@ -134,12 +134,15 @@ p{color:var(--muted)}
 .activity-leaderboard li + li{border-top:1px solid var(--line)}
 .activity-feed{min-width:0}
 .activity-leaderboard[hidden] + .activity-feed{grid-column:1/-1}
-#activity-list{display:grid;gap:16px;margin-top:16px}
-#activity-history,#challenge-list{display:grid;gap:14px}
-.activity-history-week{margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
-.activity-history-week > h3{margin:0 0 12px}
-#activity-earlier{margin-top:14px}
-#challenge-status,#activity-history-status{color:var(--muted);font-size:13px}
+#activity-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:12px;margin-top:16px}
+.activity-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--wash)}
+.activity-card h3{margin:0;overflow-wrap:anywhere}
+.activity-card p{margin:8px 0 0;font-size:13px;color:var(--muted)}
+.activity-received{grid-column:1/-1}
+.activity-week-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:5px}
+#activity-week-controls .button{min-height:34px;padding:4px 9px}
+#challenge-list{display:grid;gap:14px}
+#challenge-status{color:var(--muted);font-size:13px}
 .challenge-card{padding:14px;border:1px solid var(--line);border-radius:10px}
 .challenge-card h4{margin:0;overflow-wrap:anywhere}
 .challenge-card p{margin-top:5px;font-size:13px;color:var(--muted)}
@@ -162,6 +165,7 @@ p{color:var(--muted)}
 .activity-resolution-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;font-size:13px}
 .activity-kudos{background:var(--page);color:var(--accent);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
 .activity-kudos[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
+.activity-resolution .check-in-photo-gallery{grid-column:1/-1}
 .activity-resolution progress{grid-column:1/-1;width:100%;accent-color:var(--accent)}
 .goal-visibility{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:12px}
 .goal-visibility input{margin:0;width:auto;accent-color:var(--accent)}
@@ -352,6 +356,7 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
   .challenge-check-in-layout{grid-template-columns:minmax(0,1fr)}
   .sidebar .categories{display:none}
   .activity-layout{grid-template-columns:minmax(0,1fr);gap:14px}
+  #activity-week-controls .button{min-height:44px}
   .top-inner,.layout{padding-inline:12px}
   .button,.planner-tabs button,.view-switch button,.filter,.close,.friends-sidebar #friends-list button{min-height:44px}
   .planner-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding-inline:4px;gap:0}

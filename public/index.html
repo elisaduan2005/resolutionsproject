@@ -200,13 +200,17 @@
           </aside>
           <div class="activity-feed">
             <h2>Friends’ weekly activity</h2>
-            <p id="activity-week"></p>
+            <div class="activity-week-bar">
+              <p id="activity-week"></p>
+              <div id="activity-week-controls" class="friend-buttons" aria-label="Activity week" hidden>
+                <button id="activity-previous" class="button outline arrow" type="button" aria-label="Previous activity week">‹</button>
+                <button id="activity-current" class="button outline" type="button">This week</button>
+                <button id="activity-next" class="button outline arrow" type="button" aria-label="Next activity week">›</button>
+              </div>
+            </div>
             <p id="activity-status" role="status"></p>
             <p id="activity-kudos-status" role="status"></p>
             <div id="activity-list"></div>
-            <div id="activity-history"></div>
-            <button id="activity-earlier" class="button outline" type="button" hidden>Load earlier weeks</button>
-            <p id="activity-history-status" role="status"></p>
           </div>
         </div>
       </section>
