@@ -573,7 +573,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return { received, pending };
   }
 
-  async function challengeMedals(account, { timeZone, milestone, meeting }) {
+  async function challengeMedals(account, { timeZone, meeting }) {
     let today;
     try {
       if (typeof timeZone !== 'string' || timeZone.length > 100) throw new Error();
@@ -596,10 +596,6 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       ON CONFLICT (account, owner, goal) DO NOTHING
     `);
     const event = db.prepare('INSERT INTO account_medals (account, medal, detail) VALUES (?, ?, ?) ON CONFLICT DO NOTHING');
-    if (milestone !== undefined) {
-      if (typeof milestone !== 'string' || !milestone.trim() || milestone.length > 100) return error(400, 'Enter a milestone up to 100 characters.');
-      await event.run(account, 'big-moment', milestone.trim());
-    }
     if (meeting !== undefined) {
       const { owner = account, goal, day } = meeting || {};
       if (!Number.isSafeInteger(owner) || !resolutionDate(day)) return error(400, 'Choose a shared check-in.');
@@ -645,7 +641,8 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     if (completed.length) progressMedals.add('challenge');
     if (completed.length >= 3) progressMedals.add('three');
     for (const id of progressMedals) await event.run(account, id, '');
-    const collection = await db.prepare('SELECT medal AS id, detail, celebrated FROM account_medals WHERE account = ?').all(account);
+    const collection = (await db.prepare('SELECT medal AS id, detail, celebrated FROM account_medals WHERE account = ?').all(account))
+      .filter(row => medalCatalog.some(medal => medal.id === row.id));
     return ok({ medals: completed, collection });
   }
 

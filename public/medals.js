@@ -1,7 +1,6 @@
 import { addDays, checkInCount, dateKey, parseDate, trackerStats, weekFor } from './schedule.js';
 
 export const medals = [
-  ['big-moment', 'Big Moment', 'Record a milestone that matters to you.', '🌟', '#ffd468'],
   ['first-check', 'First Check-in', 'Log your first check-in.', '✅', '#80c995'],
   ['first-week', 'First Week Done', 'Meet a resolution’s weekly check-in target.', '🗓️', '#819df1'],
   ['four-weeks', 'Four Weeks Strong', 'Meet the same resolution’s target four weeks in a row.', '🔥', '#ff956a'],

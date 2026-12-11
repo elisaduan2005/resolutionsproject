@@ -308,11 +308,13 @@ function render() {
     const tag = element('span', 'tag');
     if (categories[goal.category]) tag.append(icon(goal.category), document.createTextNode(goal.category));
     heading.append(title);
+    const end = endDate(goal);
+    const countdown = resolutionCountdown(end, 'Resolution');
+    if (countdown) heading.append(countdown);
     if (tag.childNodes.length) heading.append(tag);
     heading.append(element('span', 'duration', durations[goal.duration]), element('span', 'schedule', repeatLabel(goal)));
     heading.append(visibilityToggle(goal));
     row.append(heading);
-    const end = endDate(goal);
     dates.forEach((date, index) => {
       const cell = row.insertCell();
       cell.setAttribute('role', 'cell');
@@ -577,17 +579,31 @@ function challengeFlower(label, group = false) {
   };
 }
 
-function updateChallengeCountdowns() {
+function countdownText(end, label, today) {
+  const days = (Date.parse(end) - Date.parse(today)) / 86_400_000;
+  if (days < 0) return label + ' ended';
+  if (days === 0) return label + ' ends today!';
+  return label + ' ends in ' + days + (days === 1 ? ' day!' : ' days!');
+}
+
+function resolutionCountdown(end, label) {
+  if (!end || !Number.isFinite(Date.parse(end))) return;
+  const className = label === 'Resolution' ? 'resolution-countdown' : 'challenge-countdown';
+  const node = element('p', className, countdownText(end, label, dateKey(new Date())));
+  node.dataset.countdownEnd = end;
+  node.dataset.countdownLabel = label;
+  return node;
+}
+
+function updateResolutionCountdowns() {
   const today = dateKey(new Date());
-  for (const countdown of get('challenge-check-ins').querySelectorAll('[data-challenge-end]')) {
-    const days = (Date.parse(countdown.dataset.challengeEnd) - Date.parse(today)) / 86_400_000;
-    countdown.textContent = days < 0 ? 'Challenge ended' : days === 0 ? 'Challenge ends today'
-      : 'Challenge ends in ' + days + (days === 1 ? ' day' : ' days');
+  for (const node of document.querySelectorAll('[data-countdown-end]')) {
+    node.textContent = countdownText(node.dataset.countdownEnd, node.dataset.countdownLabel, today);
   }
 }
 
-setInterval(updateChallengeCountdowns, 60_000);
-document.addEventListener('visibilitychange', updateChallengeCountdowns);
+setInterval(updateResolutionCountdowns, 60_000);
+document.addEventListener('visibilitychange', updateResolutionCountdowns);
 
 function renderChallenges() {
   queueMicrotask(updateVisibleCheckInPhotos);
@@ -658,11 +674,8 @@ function renderChallenges() {
     updateTotal(checks);
     const end = endDate(goal);
     card.append(header, element('p', '', detail));
-    if (end && Number.isFinite(Date.parse(end))) {
-      const countdown = element('p', 'challenge-countdown');
-      countdown.dataset.challengeEnd = end;
-      card.append(countdown);
-    }
+    const countdown = resolutionCountdown(end, 'Challenge');
+    if (countdown) card.append(countdown);
     const grid = element('table', 'challenge-grid');
     grid.setAttribute('aria-label', goal.title + ' weekly check-ins');
     const headings = grid.createTHead().insertRow();
@@ -772,7 +785,6 @@ function renderChallenges() {
     return card;
   });
   get('challenge-list').replaceChildren(...(cards.length ? cards : [element('p', '', 'No shared challenges yet.')]));
-  updateChallengeCountdowns();
 }
 
 get('challenge-previous').onclick = () => { challengeOffset--; renderChallenges(); };
@@ -1127,7 +1139,6 @@ function drawMedalCollection(collection = []) {
   earnedMedalIds = new Set(earned.keys());
   get('account-medals-list').replaceChildren(...medalCatalog.map(medal =>
     medalTile(medal, earned.has(medal.id), earned.get(medal.id)?.detail)));
-  get('account-milestone').hidden = earned.has('big-moment');
   if (earned.has('group-check')) {
     for (const button of document.querySelectorAll('.group-meeting-button')) button.hidden = true;
   }
@@ -1178,34 +1189,9 @@ function scheduleMedalRefresh() {
   }, 1200);
 }
 
-get('milestone-title').onkeydown = event => {
-  if (event.key !== 'Enter' || event.isComposing) return;
-  event.preventDefault();
-  get('record-milestone').click();
-};
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && email) scheduleMedalRefresh();
 });
-
-get('record-milestone').onclick = async () => {
-  const button = get('record-milestone');
-  const input = get('milestone-title');
-  const status = get('account-medals-status');
-  if (!input.value.trim()) {
-    status.textContent = 'Enter your milestone.';
-    input.focus();
-    return;
-  }
-  button.disabled = true;
-  try {
-    await refreshChallengeMedals({ milestone: input.value.trim() });
-    input.value = '';
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    button.disabled = false;
-  }
-};
 
 function setupAccount(mode) {
   accountMode = mode;
@@ -1253,7 +1239,6 @@ function applySession(session) {
   medalQueue = Promise.resolve();
   drawMedalCollection();
   get('account-medals-status').textContent = '';
-  get('milestone-title').value = '';
   if (get('medal-celebration').open) get('medal-celebration').close();
   challengeCheckQueue = Promise.resolve();
   queuedChallengeChecks = 0;

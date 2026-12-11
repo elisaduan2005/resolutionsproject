@@ -227,6 +227,7 @@ thead th{padding:9px 3px;font-size:12px;color:var(--muted)}
 .today .day-number{background:var(--accent);color:white;border-radius:50%}
 tbody th,tbody td{height:75px}
 tbody th{border-left:3px solid var(--tone);padding:9px 6px}
+.resolution-countdown{margin:3px 0 6px;color:var(--accent);font-size:clamp(15px,1.75vw,21px);font-weight:800;line-height:1.2}
 .goal-link{display:block;border:0;background:none;color:#28282b;font-weight:800;text-align:left;padding:0;overflow-wrap:anywhere}
 button.goal-link:hover{text-decoration:underline}
 .tag{display:inline-block;margin-top:5px;border-radius:5px;padding:2px 6px;background:var(--tint);color:#433951;font-size:11px}
@@ -399,7 +400,6 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .medal-badge{display:grid;place-items:center;width:44px;height:44px;border:2px solid color-mix(in srgb,var(--medal-color),#42343e 22%);border-radius:50%;background:var(--medal-color);font-size:21px;filter:grayscale(1)}
 .profile-medal.earned .medal-badge{filter:none}
 .profile-medal > span:not(.medal-badge),.profile-medal small{color:var(--muted)}
-#account-milestone button{margin-top:6px}
 .group-meeting-button{display:block;margin:0 auto 5px;padding:2px 4px;font-size:10px}
 #medal-celebration{position:fixed;overflow:hidden;text-align:center}
 #medal-confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
