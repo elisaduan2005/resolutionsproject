@@ -1,3 +1,30 @@
+export async function compressPhoto(file) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15_000_000) {
+    throw new Error('Choose a JPEG, PNG, or WebP photo under 15 MB.');
+  }
+  const image = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { alpha: false });
+    for (const maxSide of [1200, 900, 640]) {
+      const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const encoded = canvas.toDataURL('image/jpeg', 0.78);
+      const prefix = 'data:image/jpeg;base64,';
+      if (encoded.startsWith(prefix) && encoded.length <= prefix.length + 230_000) {
+        return encoded.slice(prefix.length);
+      }
+    }
+    throw new Error('This photo is too large to send.');
+  } finally {
+    image.close();
+  }
+}
+
 export function createFriendMessages({ api, get, accountHeader, showNotifications }) {
   const tabIcon = get('tab-icon');
   const pageTitle = document.title;
@@ -268,32 +295,6 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     draftKey = undefined;
   }
 
-  async function compressPhoto(file) {
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15_000_000) {
-      throw new Error('Choose a JPEG, PNG, or WebP photo under 15 MB.');
-    }
-    const image = await createImageBitmap(file);
-    try {
-      const canvas = document.createElement('canvas');
-      const context = canvas.getContext('2d', { alpha: false });
-      for (const maxSide of [1200, 900, 640]) {
-        const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
-        canvas.width = Math.max(1, Math.round(image.width * scale));
-        canvas.height = Math.max(1, Math.round(image.height * scale));
-        context.fillStyle = '#fff';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const encoded = canvas.toDataURL('image/jpeg', 0.78);
-        const prefix = 'data:image/jpeg;base64,';
-        if (encoded.startsWith(prefix) && encoded.length <= prefix.length + 230_000) {
-          return encoded.slice(prefix.length);
-        }
-      }
-      throw new Error('This photo is too large to send.');
-    } finally {
-      image.close();
-    }
-  }
 
   photoChoose.onclick = () => photoInput.click();
   photoRemove.onclick = () => {
