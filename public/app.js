@@ -585,9 +585,11 @@ function challengeFlower(label, group = false) {
 
 function countdownText(end, label, today) {
   const days = (Date.parse(end) - Date.parse(today)) / 86_400_000;
-  if (days < 0) return label + ' ended';
-  if (days === 0) return label + ' ends today!';
-  return label + ' ends in ' + days + (days === 1 ? ' day!' : ' days!');
+  const prefix = label === 'Challenge' ? 'Challenge ' : '';
+  const ends = prefix ? 'ends' : 'Ends';
+  if (days < 0) return prefix ? 'Challenge ended' : 'Ended';
+  if (days === 0) return prefix + ends + ' today!';
+  return prefix + ends + ' in ' + days + (days === 1 ? ' day!' : ' days!');
 }
 
 function resolutionCountdown(end, label) {
