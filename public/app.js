@@ -340,7 +340,7 @@ function render() {
       const target = element('label', 'check-in-target');
       target.append(checkbox);
       cell.append(target);
-      if (email && checkbox.checked) cell.append(checkInPhotoControl(goal, date, dates[0]));
+      if (email && checkbox.checked) cell.append(checkInPhotoControl(goal, days[index], dates[0]));
     });
   }
 }
