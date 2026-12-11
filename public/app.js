@@ -1,5 +1,6 @@
 import { addDays, checkInCount, dateKey, endDate, occurrenceKey, parseDate, progressText, setCheckInCount, trackerStats, weekFor } from './schedule.js';
 import { createFriendsUI } from './friends.js';
+import { compressPhoto } from './friend-messages.js';
 
 const get = id => document.getElementById(id);
 const goalForm = get('goal-form');
@@ -187,6 +188,7 @@ function renderOverview(start) {
 }
 
 function render() {
+  queueMicrotask(updateVisibleCheckInPhotos);
   const monday = addDays(thisMonday, offset * 7);
   const days = Array.from({ length: 7 }, (_, index) => addDays(monday, index));
   const dates = days.map(dateKey);
@@ -333,9 +335,160 @@ function render() {
       const target = element('label', 'check-in-target');
       target.append(checkbox);
       cell.append(target);
+      if (email && checkbox.checked) cell.append(checkInPhotoControl(goal, date, dates[0]));
     });
   }
 }
+
+const checkInPhotoWeeks = new Map();
+let selectedCheckInPhoto;
+let savingCheckInPhoto = false;
+
+function checkInPhotoControl(goal, date, week, owner) {
+  const button = element('button', 'button outline check-in-photo-button', '+');
+  button.type = 'button';
+  const description = goal.title + ', ' + weekFormat.format(date);
+  button.setAttribute('aria-label', 'Add photo for ' + description);
+  const day = dateKey(date);
+  Object.assign(button.dataset, { photoWeek: week, photoGoal: goal.id, photoDay: day, photoOwner: owner ?? '' });
+  button.onclick = () => {
+    const dialog = get('check-in-photo-dialog');
+    if (!dialog || dialog.open || savingCheckInPhoto) return;
+    const result = checkInPhotoWeeks.get(week)?.result;
+    const existing = result?.photos.find(photo => photo.author === result.account && photo.owner === (owner ?? result.account) &&
+      photo.goal === goal.id && photo.day === day);
+    selectedCheckInPhoto = { owner, goal: goal.id, day };
+    get('check-in-photo-form').reset();
+    get('check-in-photo-heading').textContent = description;
+    get('check-in-photo-preview').replaceChildren(...(existing ? [checkInPhotoLink(existing, false)] : []));
+    get('check-in-photo-remove').hidden = !existing;
+    get('check-in-photo-status').textContent = '';
+    dialog.showModal();
+  };
+  return button;
+}
+
+function checkInPhotoGallery(goal, week, owner, author) {
+  const gallery = element('div', 'check-in-photo-gallery');
+  gallery.hidden = true;
+  Object.assign(gallery.dataset, { photoWeek: week, photoGoal: goal, photoOwner: owner ?? '', photoAuthor: author ?? '' });
+  return gallery;
+}
+
+function checkInPhotoLink(photo, thumbnail = true) {
+  const day = weekFormat.format(parseDate(photo.day));
+  const description = photo.username ? '@' + photo.username + ' · ' + day : day;
+  const link = element('a', 'check-in-photo-link');
+  link.href = '/api/friends/check-in-photo?id=' + encodeURIComponent(photo.id);
+  link.target = '_blank';
+  link.rel = 'noopener';
+  if (thumbnail) {
+    const image = element('img');
+    image.src = link.href;
+    image.alt = 'Check-in photo, ' + description;
+    image.loading = 'lazy';
+    link.append(image, element('span', '', description));
+  } else link.textContent = 'View photo';
+  return link;
+}
+
+function drawCheckInPhotos(node, result) {
+  const { photoGoal, photoOwner, photoAuthor, photoDay } = node.dataset;
+  const owner = photoOwner ? Number(photoOwner) : result.account;
+  const photos = result.photos.filter(photo => photo.owner === owner && photo.goal === photoGoal);
+  if (photoDay) {
+    const existing = photos.some(photo => photo.author === result.account && photo.day === photoDay);
+    node.textContent = existing ? 'Photo' : '+';
+    return;
+  }
+  const visible = photoAuthor ? photos.filter(photo => photo.author === Number(photoAuthor)) : photos;
+  const ids = visible.map(photo => photo.id).join(',');
+  if (node.dataset.photoIds === ids) return;
+  node.dataset.photoIds = ids;
+  node.replaceChildren(...visible.map(photo => checkInPhotoLink(photo)));
+  node.hidden = !visible.length;
+}
+
+async function updateVisibleCheckInPhotos(force = false) {
+  if (!email || document.hidden || !['check-in', 'friend-resolutions', 'activity'].includes(plannerTab)) return;
+  const panel = get(plannerTab);
+  const nodes = [...panel.querySelectorAll('[data-photo-week]')];
+  const weeks = new Set(nodes.map(node => node.dataset.photoWeek));
+  const headers = accountHeader();
+  await Promise.all([...weeks].map(async week => {
+    let entry = checkInPhotoWeeks.get(week);
+    if (!entry) {
+      entry = {};
+      checkInPhotoWeeks.set(week, entry);
+    }
+    if (entry.result) {
+      for (const node of nodes) if (node.dataset.photoWeek === week) drawCheckInPhotos(node, entry.result);
+    }
+    if (entry.request) return;
+    if (!force && Date.now() - (entry.fetchedAt ?? 0) < 30_000) return;
+    entry.request = api('friends/check-in-photos?' + new URLSearchParams({ week }), undefined, headers);
+    try {
+      const result = await entry.request;
+      if (checkInPhotoWeeks.get(week) !== entry) return;
+      entry.result = result;
+      for (const node of panel.querySelectorAll('[data-photo-week]')) {
+        if (node.dataset.photoWeek === week) drawCheckInPhotos(node, result);
+      }
+    } catch {
+      // A photo request cannot interrupt the check-in or activity screen.
+    } finally {
+      entry.request = undefined;
+      entry.fetchedAt = Date.now();
+    }
+  }));
+}
+
+async function saveCheckInPhoto(remove) {
+  if (!email || savingCheckInPhoto || !selectedCheckInPhoto) return;
+  const dialog = get('check-in-photo-dialog');
+  const fileInput = get('check-in-photo-file');
+  const file = fileInput.files[0];
+  const status = get('check-in-photo-status');
+  if (!remove && !file) {
+    status.textContent = 'Choose a photo.';
+    fileInput.focus();
+    return;
+  }
+  const account = email;
+  const headers = accountHeader();
+  const selection = selectedCheckInPhoto;
+  const controls = [fileInput, get('check-in-photo-save'), get('check-in-photo-remove')];
+  savingCheckInPhoto = true;
+  for (const control of controls) control.disabled = true;
+  status.textContent = remove ? 'Removing photo…' : 'Saving photo…';
+  try {
+    const photo = remove ? null : await compressPhoto(file);
+    await saveQueue;
+    if (email !== account) return;
+    await api('friends/check-in-photo', { ...selection, photo }, headers);
+    if (email !== account) return;
+    checkInPhotoWeeks.delete(dateKey(weekFor(parseDate(selection.day))));
+    dialog.close();
+    void updateVisibleCheckInPhotos(true);
+  } catch (error) {
+    status.textContent = error instanceof DOMException ? 'This photo could not be opened.' : error.message;
+  } finally {
+    savingCheckInPhoto = false;
+    for (const control of controls) control.disabled = false;
+  }
+}
+
+get('check-in-photo-form')?.addEventListener('submit', event => {
+  event.preventDefault();
+  if (event.submitter?.value === 'cancel') {
+    if (!savingCheckInPhoto) get('check-in-photo-dialog').close();
+  } else void saveCheckInPhoto(false);
+});
+get('check-in-photo-remove')?.addEventListener('click', () => void saveCheckInPhoto(true));
+get('check-in-photo-dialog')?.addEventListener('cancel', event => {
+  if (savingCheckInPhoto) event.preventDefault();
+});
+setInterval(updateVisibleCheckInPhotos, 30_000);
 
 function visibilityToggle(goal) {
   const visibility = element('input');
@@ -372,6 +525,7 @@ function challengeFlower(label, group = false) {
 }
 
 function renderChallenges() {
+  queueMicrotask(updateVisibleCheckInPhotos);
   const section = get('challenge-check-ins');
   section.hidden = !email;
   if (!email) return;
@@ -458,6 +612,8 @@ function renderChallenges() {
       cell.classList.toggle('marked', input.checked);
       cell.classList.toggle('unscheduled', !occurrenceKey(goal, date, end));
       input.setAttribute('aria-label', goal.title + ', ' + weekFormat.format(date));
+      const photoControl = email ? checkInPhotoControl(goal, date, week, owner) : null;
+      if (photoControl) photoControl.hidden = !input.checked;
       input.onchange = async () => {
         if (owner === undefined) {
           cell.classList.toggle('marked', input.checked);
@@ -465,6 +621,8 @@ function renderChallenges() {
           setCheckInCount(tracker.checks[goal.id], day, week, Number(input.checked));
           updateTotal(tracker.checks[goal.id]);
           save();
+          if (photoControl) photoControl.hidden = !input.checked;
+          void saveQueue.then(() => updateVisibleCheckInPhotos(true));
           return;
         }
         if (weeklyShareAnswering) {
@@ -480,6 +638,8 @@ function renderChallenges() {
           const result = await api('friends/challenge-check', { owner, goal: goal.id, day, checked: input.checked }, accountHeader());
           if (weeklyShareRequest !== request) return;
           applyWeeklyShares(result);
+          if (photoControl) photoControl.hidden = !input.checked;
+          void updateVisibleCheckInPhotos(true);
           cell.classList.toggle('marked', input.checked);
           updateTotal(result.received.find(item => item.owner === owner && item.goal.id === goal.id)?.checks);
           if (!input.isConnected && plannerTab === 'friend-resolutions') renderChallenges();
@@ -497,6 +657,7 @@ function renderChallenges() {
       };
       label.append(input);
       cell.append(label);
+      if (photoControl) cell.append(photoControl);
     }
     const scroll = element('div', 'challenge-grid-wrap');
     scroll.append(grid);
@@ -504,6 +665,7 @@ function renderChallenges() {
     checkIn.append(scroll, flowers);
     card.append(checkIn);
     peers.forEach((peer, index) => card.append(element('p', '', '@' + peer.username + ' · ' + progressText(peerProgress[index]))));
+    card.append(checkInPhotoGallery(goal.id, week, owner));
     return card;
   });
   get('challenge-list').replaceChildren(...(cards.length ? cards : [element('p', '', 'No shared challenges yet.')]));
@@ -880,6 +1042,7 @@ get('google-signup').querySelector('a').onclick = () => {
   try { sessionStorage.setItem('resolve-open-friend-tab', link); } catch {}
 };
 function applySession(session) {
+  checkInPhotoWeeks.clear();
   email = session.email || '';
   tracker = session.tracker || guestTracker();
   weeklyShares = emptyWeeklyShares;
@@ -1167,6 +1330,7 @@ function kudosButton(friend, goal, week) {
 }
 
 function activitySections(activity, received, week, historical = false) {
+  queueMicrotask(updateVisibleCheckInPhotos);
   const sections = activity.map(({ id, username, goals }) => {
     if (historical) goals = goals.filter(goal => goal.planned || goal.logged || goal.kudos);
     if (historical && !goals.length) return null;
@@ -1185,6 +1349,7 @@ function activitySections(activity, received, week, historical = false) {
         bar.setAttribute('aria-label', goal.title + ' weekly progress');
         row.append(bar);
       }
+      row.append(checkInPhotoGallery(goal.id, week, goal.host ?? id, id));
       list.append(row);
     }
     section.append(goals.length ? list : element('p', '', 'No visible resolutions.'));

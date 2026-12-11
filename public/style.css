@@ -380,3 +380,12 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
   .close{flex:none;width:44px}
   form input,form select,form textarea,.jump-date input{font-size:16px}
 }
+
+
+.check-in-photo-button{display:block;margin:0 auto 5px;padding:2px 7px;min-height:26px;font-size:12px}
+.check-in-photo-gallery{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.check-in-photo-link{color:var(--accent)}
+.check-in-photo-gallery .check-in-photo-link{display:grid;gap:3px;width:110px;font-size:11px}
+.check-in-photo-gallery img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px}
+#check-in-photo-preview:empty,#check-in-photo-status:empty{display:none}
+#check-in-photo-file{max-width:100%}

@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { containsSlur } from './message-moderation.mjs';
-import { addDays, dateKey, endDate, parseDate, trackerStats, weekFor } from './public/schedule.js';
+import { addDays, checkInCount, dateKey, endDate, parseDate, trackerStats, weekFor } from './public/schedule.js';
 
 const username = value => typeof value === 'string' ? value.trim().toLowerCase().replace(/^@/, '') : '';
 const validInvite = value => typeof value === 'string' && /^[a-f0-9]{48}$/.test(value);
@@ -44,6 +44,16 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       PRIMARY KEY (owner, recipient, goal, day),
       FOREIGN KEY (owner, recipient, goal) REFERENCES resolution_shares(owner, recipient, goal) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS check_in_photos (
+      id TEXT PRIMARY KEY,
+      owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      author INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      goal TEXT NOT NULL,
+      day TEXT NOT NULL,
+      photo TEXT NOT NULL,
+      UNIQUE (owner, author, goal, day)
+    );
+    CREATE INDEX IF NOT EXISTS check_in_photos_author ON check_in_photos (author, day);
     CREATE TABLE IF NOT EXISTS personal_resolution_changes (
       account INTEGER NOT NULL REFERENCES accounts(id),
       goal TEXT NOT NULL,
@@ -225,6 +235,14 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return ok({});
   }
 
+  function validPhoto(photo) {
+    if (typeof photo !== 'string' || photo.length > 230_000 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(photo) || photo.length % 4 !== 0) return false;
+    const bytes = Buffer.from(photo, 'base64');
+    return bytes.length >= 5 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 &&
+      bytes.at(-2) === 255 && bytes.at(-1) === 217;
+  }
+
   async function sendMessage(account, data) {
     const { friend, key, photo = null } = data;
     const body = typeof data.body === 'string' ? data.body.trim() : '';
@@ -232,17 +250,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     if ((!body && photo === null) || body.length > 1000 || typeof key !== 'string' || !/^[a-f0-9-]{36}$/.test(key)) {
       return error(400, 'Enter a message of 1–1,000 characters.');
     }
-    if (photo !== null) {
-      if (typeof photo !== 'string' || photo.length > 230_000 ||
-          !/^[A-Za-z0-9+/]+={0,2}$/.test(photo) || photo.length % 4 !== 0) {
-        return error(400, 'Choose a smaller photo.');
-      }
-      const bytes = Buffer.from(photo, 'base64');
-      if (bytes.length < 5 || bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255 ||
-          bytes.at(-2) !== 255 || bytes.at(-1) !== 217) {
-        return error(400, 'Choose a valid photo.');
-      }
-    }
+    if (photo !== null && !validPhoto(photo)) return error(400, 'Choose a valid, smaller photo.');
     const existing = await db.prepare('SELECT recipient, body, photo FROM friend_messages WHERE sender = ? AND client_key = ?').get(account, key);
     if (existing) {
       if (existing.recipient !== friend || existing.body !== body || existing.photo !== photo) return error(409, 'This message was already sent.');
@@ -337,6 +345,90 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     SELECT host, goal, sum(week = ?) AS kudos, max(week = ? AND sender = ?) AS liked, min(week) AS earliest_kudos
     FROM challenge_kudos WHERE recipient = ? GROUP BY host, goal
   `);
+
+  const removeCheckInPhoto = db.prepare('DELETE FROM check_in_photos WHERE owner = ? AND author = ? AND goal = ? AND day = ?');
+  const hasCheckIn = (checks, day) => checkInCount(checks, day, dateKey(weekFor(parseDate(day))));
+
+  async function challengeMember(owner, account, goal) {
+    return owner === account || (await canShare(owner, account) &&
+      (await shares.all(owner, account)).some(row => row.goal === goal && row.accepted));
+  }
+
+  async function changeCheckInPhoto(account, { owner = account, goal, day, photo }) {
+    if (!Number.isSafeInteger(owner) || typeof goal !== 'string' || !resolutionDate(day) ||
+        (photo !== null && !validPhoto(photo))) return error(400, 'Choose a check-in and a valid photo.');
+    const saved = await getTracker.get(owner);
+    if (!saved) return error(404, 'This resolution is no longer available.');
+    const tracker = JSON.parse(saved.tracker);
+    const resolution = tracker.goals.find(item => item?.id === goal);
+    if (!resolution || (owner !== account && resolution.friendsVisible === false) ||
+        !await challengeMember(owner, account, goal)) return error(404, 'This resolution is no longer available.');
+    const checks = owner === account ? tracker.checks[goal] : await challengeChecks(owner, account, goal);
+    if (photo === null) await removeCheckInPhoto.run(owner, account, goal, day);
+    else {
+      if (!hasCheckIn(checks, day)) return error(409, 'Check off this day before adding a photo.');
+      await db.prepare(`
+        INSERT INTO check_in_photos (id, owner, author, goal, day, photo) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (owner, author, goal, day) DO UPDATE SET id = excluded.id, photo = excluded.photo
+      `).run(randomUUID(), owner, account, goal, day, photo);
+    }
+    return ok({});
+  }
+
+  function checkInPhotoAccess(account) {
+    const trackers = new Map();
+    const membership = new Map();
+    const friends = new Map();
+    const checkLists = new Map();
+    const cached = (cache, key, load) => {
+      if (!cache.has(key)) cache.set(key, load());
+      return cache.get(key);
+    };
+    const member = (owner, person, goal) => cached(membership, JSON.stringify([owner, person, goal]),
+      () => challengeMember(owner, person, goal));
+    return async ({ owner, author, goal, day }) => {
+      const tracker = await cached(trackers, owner, () => trackerFor(owner));
+      const resolution = tracker.goals.find(item => item?.id === goal);
+      if (!resolution || !await member(owner, author, goal)) return false;
+      if (account !== author) {
+        if (resolution.friendsVisible === false) return false;
+        const activityFriend = await cached(friends, author, () => canShare(account, author));
+        if (!activityFriend && (owner === author || !await member(owner, account, goal))) return false;
+      }
+      const checks = owner === author ? tracker.checks[goal] : await cached(checkLists, JSON.stringify([owner, author, goal]),
+        () => challengeChecks(owner, author, goal));
+      return Boolean(hasCheckIn(checks, day));
+    };
+  }
+
+  async function checkInPhoto(account, id) {
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return;
+    const row = await db.prepare('SELECT owner, author, goal, day, photo FROM check_in_photos WHERE id = ?').get(id);
+    if (row && await checkInPhotoAccess(account)(row)) return Buffer.from(row.photo, 'base64');
+  }
+
+  async function checkInPhotos(account, week) {
+    if (!validWeek(week)) return error(400, 'Choose a valid week.');
+    const rows = await db.prepare(`
+      SELECT p.id, p.owner, p.author, p.goal, p.day, profile.username
+      FROM check_in_photos p LEFT JOIN friend_profiles profile ON profile.account = p.author
+      WHERE p.day BETWEEN ? AND ? AND (
+        p.author = ? OR EXISTS (
+          SELECT 1 FROM friendships f WHERE f.accepted = 1
+          AND f.first_account = min(?, p.author) AND f.second_account = max(?, p.author)
+        ) OR (p.owner <> p.author AND (p.owner = ? OR EXISTS (
+          SELECT 1 FROM resolution_shares s WHERE s.owner = p.owner AND s.recipient = ?
+          AND s.goal = p.goal AND s.accepted = 1
+        )))
+      ) ORDER BY p.day, p.author
+    `).all(week, dateKey(addDays(parseDate(week), 6)), account, account, account, account, account);
+    const canView = checkInPhotoAccess(account);
+    const photos = [];
+    for (const row of rows) {
+      if (await canView(row)) photos.push(row);
+    }
+    return ok({ account, photos });
+  }
 
   async function activityGoals(viewer, owner, week) {
     const start = parseDate(week);
@@ -739,6 +831,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
 
   async function update(account, action, data) {
     if (action === 'clear-messages') return clearMessages(account, data);
+    if (action === 'check-in-photo') return changeCheckInPhoto(account, data);
     if (action === 'challenge-check') return setChallengeCheck(account, data);
     if (action === 'kudos') return setKudos(account, data);
     if (action === 'messages') return sendMessage(account, data);
@@ -830,6 +923,8 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     sharedResolutions: (...args) => db.transaction(() => sharedResolutions(...args), 'read'),
     weeklyShares: (...args) => db.transaction(() => weeklyShares(...args), 'read'),
     messages: (...args) => db.transaction(() => messages(...args), 'read'),
+    checkInPhoto: (...args) => db.transaction(() => checkInPhoto(...args), 'read'),
+    checkInPhotos: (...args) => db.transaction(() => checkInPhotos(...args), 'read'),
     messagePhoto: (...args) => db.transaction(() => messagePhoto(...args), 'read'),
     unread: (...args) => db.transaction(() => unread(...args), 'read'),
     savePersonalTracker,

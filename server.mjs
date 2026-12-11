@@ -64,7 +64,7 @@ const notificationEmail = await createNotificationEmail(db, {
   from: process.env.RESOLVE_EMAIL_FROM,
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
-const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check']);
+const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'check-in-photo']);
 const assets = new Map([['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const accountSession = account => ({ email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
@@ -423,6 +423,19 @@ createServer(async (req, res) => {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see unread messages.' });
       const { status, body } = await friends.unread(account.id);
       return json(res, status, body);
+    }
+    if (req.method === 'GET' && path === '/api/friends/check-in-photos') {
+      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see check-in photos.' });
+      const week = new URL(req.url, 'http://localhost').searchParams.get('week');
+      const { status, body } = await friends.checkInPhotos(account.id, week);
+      return json(res, status, body);
+    }
+    if (req.method === 'GET' && path === '/api/friends/check-in-photo') {
+      const id = new URL(req.url, 'http://localhost').searchParams.get('id');
+      const photo = account && await friends.checkInPhoto(account.id, id);
+      if (!photo) return json(res, 404, { error: 'Photo not found.' });
+      res.writeHead(200, { ...securityHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
+      return res.end(photo);
     }
     if (req.method === 'GET' && path === '/api/friends/message-photo') {
       const id = Number(new URL(req.url, 'http://localhost').searchParams.get('id'));
