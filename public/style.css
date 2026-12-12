@@ -126,7 +126,7 @@ p{color:var(--muted)}
 .activity-layout{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:22px;align-items:start}
 .activity-leaderboard{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--wash)}
 .activity-leaderboard h3{margin:0 0 4px}
-.activity-leaderboard p,#activity-week,#activity-status,#activity-kudos-status{color:var(--muted);font-size:13px}
+.activity-leaderboard p,#activity-week,#activity-status,#activity-kudos-status{color:#4a4650;font-size:14px;line-height:1.45}
 #activity-week{margin-top:4px}
 #activity-week:not(:empty) + #activity-status:not(:empty){margin-top:14px}
 .activity-leaderboard ol{list-style:none;padding:0;margin:8px 0 0}
@@ -134,10 +134,10 @@ p{color:var(--muted)}
 .activity-leaderboard li + li{border-top:1px solid var(--line)}
 .activity-feed{min-width:0}
 .activity-leaderboard[hidden] + .activity-feed{grid-column:1/-1}
-#activity-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start;gap:12px;margin-top:16px}
-.activity-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--wash)}
-.activity-card h3{margin:0;overflow-wrap:anywhere}
-.activity-card p{margin:8px 0 0;font-size:13px;color:var(--muted)}
+#activity-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));align-items:start;gap:16px;margin-top:16px}
+.activity-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.activity-card h3{margin:0;padding:8px 10px;border-radius:8px;background:var(--wash);font-size:18px;line-height:1.3;overflow-wrap:anywhere}
+.activity-card p{margin:10px 0 0;font-size:14px;line-height:1.45;color:#4a4650}
 .activity-received{grid-column:1/-1}
 .activity-week-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:5px}
 #activity-week-controls .button{min-height:34px;padding:4px 9px}
@@ -161,12 +161,13 @@ p{color:var(--muted)}
 .challenge-grid thead th{border-top:0}
 .challenge-grid td{height:60px}
 .challenge-grid .check-in-target{min-width:0;width:100%;margin:0}
-.friends-list .activity-resolution{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
-.activity-resolution-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;font-size:13px}
-.activity-kudos{background:var(--page);color:var(--accent);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+.friends-list .activity-resolution{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding:12px 0}
+.activity-resolution > strong{font-size:16px;line-height:1.35;color:#28282b}
+.activity-resolution-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;font-size:14px;line-height:1.4;color:#4a4650}
+.activity-kudos{background:var(--wash);color:var(--accent-hover);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-weight:600;white-space:nowrap}
 .activity-kudos[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
-.activity-resolution .check-in-photo-gallery{grid-column:1/-1}
-.activity-resolution progress{grid-column:1/-1;width:100%;accent-color:var(--accent)}
+.activity-resolution .check-in-photo-link{font-size:13px;line-height:1.35}
+.activity-resolution progress{width:100%;accent-color:var(--accent)}
 .goal-visibility{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:12px}
 .goal-visibility input{margin:0;width:auto;accent-color:var(--accent)}
 #friend-link-actions .friend-buttons,#friend-link-actions p{margin-top:8px}
