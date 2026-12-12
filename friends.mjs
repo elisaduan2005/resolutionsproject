@@ -466,6 +466,17 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     });
   }
 
+  const receivedKudosSenders = db.prepare(`
+    SELECT reaction.host, reaction.goal, p.username
+    FROM (
+      SELECT NULL AS host, goal, sender FROM resolution_kudos WHERE owner = ? AND week = ?
+      UNION ALL
+      SELECT host, goal, sender FROM challenge_kudos WHERE recipient = ? AND week = ?
+    ) reaction
+    JOIN friend_profiles p ON p.account = reaction.sender
+    ORDER BY p.username
+  `);
+
   async function activity(account, week) {
     if (!validWeek(week)) return error(400, 'Choose a valid week.');
     const { body } = await list(account);
@@ -475,6 +486,17 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     }
     const own = await activityGoals(account, account, week);
     const received = own.filter(goal => goal.kudos);
+    if (received.length) {
+      const senders = new Map();
+      for (const { host, goal, username } of await receivedKudosSenders.all(account, week, account, week)) {
+        const key = JSON.stringify([host, goal]);
+        if (!senders.has(key)) senders.set(key, []);
+        senders.get(key).push(username);
+      }
+      for (const goal of received) {
+        goal.kudosSenders = senders.get(JSON.stringify([goal.host ?? null, goal.id])) ?? [];
+      }
+    }
     const starts = [...activity.flatMap(friend => friend.goals).flatMap(goal => [goal.start, goal.earliestKudos]),
       ...own.map(goal => goal.earliestKudos)].filter(resolutionDate);
     const earliest = starts.reduce((first, day) => day < first ? day : first, week < firstActivityWeek ? week : firstActivityWeek);

@@ -166,6 +166,12 @@ p{color:var(--muted)}
 .activity-resolution-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;font-size:14px;line-height:1.4;color:#4a4650}
 .activity-kudos{background:var(--wash);color:var(--accent-hover);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-weight:600;white-space:nowrap}
 .activity-kudos[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
+.activity-received .friends-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.received-kudos{max-width:min(200px,38vw);text-align:right}
+.received-kudos summary{display:inline-block;cursor:pointer;list-style:none}
+.received-kudos summary::-webkit-details-marker{display:none}
+.received-kudos .received-kudos-names{margin-top:6px;overflow-wrap:anywhere}
+
 .activity-resolution .check-in-photo-link{font-size:13px;line-height:1.35}
 .activity-resolution progress{width:100%;accent-color:var(--accent)}
 .goal-visibility{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:12px}

@@ -1541,6 +1541,18 @@ function kudosButton(friend, goal, week) {
   return button;
 }
 
+function receivedKudos(goal) {
+  const count = '♥ ' + goal.kudos + ' Kudos';
+  if (!goal.kudosSenders?.length) return element('span', '', count);
+  const details = element('details', 'received-kudos');
+  const summary = element('summary', 'activity-kudos', count);
+  summary.setAttribute('aria-label', 'People who gave kudos for ' + goal.title);
+  const names = goal.kudosSenders.map(username => '@' + username).join(', ');
+  summary.title = names;
+  details.append(summary, element('p', 'received-kudos-names', names));
+  return details;
+}
+
 function activitySections(activity, received, week, historical = false) {
   queueMicrotask(updateVisibleCheckInPhotos);
   const sections = activity.map(({ id, username, goals }) => {
@@ -1571,7 +1583,7 @@ function activitySections(activity, received, week, historical = false) {
     const list = element('ul', 'friends-list');
     for (const goal of received) {
       const row = element('li');
-      row.append(element('strong', '', goal.title), element('span', '', '♥ ' + goal.kudos));
+      row.append(element('strong', '', goal.title), receivedKudos(goal));
       list.append(row);
     }
     section.append(element('h3', '', 'Kudos you received'), list);
