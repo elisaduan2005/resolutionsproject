@@ -106,6 +106,23 @@ export function trackerStats(tracker, start, end) {
 }
 
 export function progressText({ logged, planned }) {
-  if (planned > 0) return `${logged} of ${planned} check-ins logged`;
-  return logged + (logged === 1 ? ' check-in logged' : ' check-ins logged');
+  if (planned > 0) return `${logged} of ${planned}`;
+  return logged + (logged === 1 ? ' check-in' : ' check-ins');
+}
+
+export function resolutionStatus(day, goal, checks, todayKey) {
+  const date = dateKey(day);
+  const monday = weekFor(day);
+  if (checkInCount(checks, date, dateKey(monday))) return 'done';
+  const end = endDate(goal);
+  if (!occurrenceKey(goal, day, end)) return 'off';
+  if (!goal.repeat || goal.repeat === 'flex') {
+    // A flexible goal is missed only when its weekly window closes.
+    for (let i = 0; i < 7; i++) {
+      const key = dateKey(addDays(monday, i));
+      if (key >= goal.start && key <= end && checkInCount(checks, key, dateKey(monday))) return 'off';
+    }
+    if (date < todayKey && date < end && day.getDay() !== 0) return 'off';
+  }
+  return date < todayKey ? 'missed' : 'pending';
 }

@@ -1,3 +1,5 @@
+import { dateKey, weekFor } from './schedule.js';
+
 export async function compressPhoto(file) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15_000_000) {
     throw new Error('Choose a JPEG, PNG, or WebP photo under 15 MB.');
@@ -52,6 +54,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   let editing;
   const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   let friend;
+  const drafts = new Map();
   let active = false;
   let entries = [];
   let hasEarlier = false;
@@ -70,7 +73,8 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     ].filter(Boolean);
     const icon = alerts.length ? '/favicon-unread.png' : '/favicon.png';
     if (tabIcon.getAttribute('href') !== icon) tabIcon.href = icon;
-    document.title = [...alerts, pageTitle].join(' · ');
+    const title = document.querySelector('.header-actions a[aria-current="page"]')?.title || pageTitle;
+    document.title = [...alerts, title].join(' · ');
   }
 
   async function refreshBadge() {
@@ -78,7 +82,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     const key = Symbol();
     badgeRequest = key;
     try {
-      const result = await api('friends/unread-messages', undefined, accountHeader());
+      const result = await api('friends/unread-messages?week=' + dateKey(weekFor(new Date())), undefined, accountHeader());
       if (badgeRequest === key) {
         drawBadge(result);
         showNotifications(account, result);
@@ -95,6 +99,8 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
 
   function setAccount(email) {
     if (email === account) return;
+    drafts.clear();
+    draft.value = '';
     account = email;
     badgeRequest = undefined;
     readThrough = new Map();
@@ -133,12 +139,21 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     return node;
   }
 
+  function actionIcon(label, path) {
+    const button = element('button', '');
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none"
+      stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true"><path d="${path}"/></svg>`;
+    return button;
+  }
+
   function draw() {
     list.replaceChildren(...entries.map(entry => {
       const item = element('li', '');
       item.classList.toggle('own', Boolean(entry.own));
       const time = new Date(entry.sentAt);
-      const info = element('small', (entry.own ? 'You' : '@' + friend.username) + ' · ');
+      const info = element('small', (entry.own ? 'You' : '@' + (entry.username || friend.username)) + ' · ');
       const date = element('time', timestamp.format(time));
       date.dateTime = time.toISOString();
       info.append(date);
@@ -146,7 +161,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       item.append(info);
       if (entry.hasPhoto) {
         const link = element('a', '');
-        link.href = '/api/friends/message-photo?id=' + entry.id;
+        link.href = '/api/friends/message-photo?id=' + entry.id + (friend.id < 0 ? '&group=1' : '');
         link.target = '_blank';
         link.rel = 'noopener';
         const photo = element('img', '');
@@ -161,7 +176,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       if (entry.own) {
         const actions = element('div', '');
         actions.className = 'friend-message-actions';
-        const edit = element('button', 'Edit');
+        const edit = actionIcon('Edit message', 'M4 16 17 3l4 4L8 20l-5 1z M14 6l4 4');
         edit.type = 'button';
         edit.onclick = () => {
           if (sending) return;
@@ -170,10 +185,10 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
           editError.textContent = '';
           editDialog.showModal();
         };
-        const remove = element('button', 'Delete');
+        const remove = actionIcon('Delete message', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7');
         remove.type = 'button';
         remove.onclick = () => {
-          if (!sending && window.confirm('Delete this message for both people?')) {
+          if (!sending && window.confirm('Delete this message for everyone?')) {
             void changeMessage(entry.id);
           }
         };
@@ -185,7 +200,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     earlier.hidden = !hasEarlier;
     clear.hidden = !entries.length;
     scroll.hidden = !entries.length;
-    status.textContent = entries.length ? '' : 'No messages yet.';
+    status.textContent = entries.length ? '' : 'Send a message to start the conversation.';
   }
 
   function receive(result, before, replace = false) {
@@ -206,7 +221,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       draw();
       if (before) scroll.scrollTop += scroll.scrollHeight - height;
       else if (nearBottom || sending) scroll.scrollTop = scroll.scrollHeight;
-    } else if (!entries.length) status.textContent = 'No messages yet.';
+    } else if (!entries.length) status.textContent = 'Send a message to start the conversation.';
     if (!before && (nearBottom || initial || sending)) void markRead();
   }
 
@@ -253,6 +268,10 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     const changed = selected?.id !== friend?.id;
     const opening = visible && !active;
     const renamed = friend?.username !== selected?.username;
+    if (changed && friend && !sending) {
+      if (draft.value) drafts.set(friend.id, draft.value);
+      else drafts.delete(friend.id);
+    }
     active = visible;
     friend = selected;
     section.hidden = !active || !friend;
@@ -263,7 +282,8 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       hasEarlier = false;
       sending = false;
       draftKey = undefined;
-      draft.value = '';
+      draft.value = drafts.get(friend?.id) || '';
+      drafts.delete(friend?.id);
       resetPhoto();
       flagDraft();
       photoRemove.disabled = photoChoose.disabled = editSave.disabled = send.disabled = earlier.disabled = false;
@@ -409,7 +429,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
 
   clear.onclick = async () => {
     if (!friend || sending || !entries.length ||
-        !window.confirm('Clear your chat history with @' + friend.username + '? Your friend will still have their copy.')) return;
+        !window.confirm('Clear your history with ' + (friend.name || '@' + friend.username) + '? Other people keep their copies.')) return;
     const key = Symbol();
     request = key;
     sending = true;

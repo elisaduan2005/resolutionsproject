@@ -13,23 +13,32 @@
 <header class="top">
   <div class="top-inner">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✓</span> Resolve<span class="brand-dot">.</span></a>
+    <div class="planner-tabs" role="tablist" aria-label="Planner">
+      <button id="check-in-tab" type="button" role="tab" aria-selected="true" aria-controls="check-in">Daily check-in</button>
+      <button id="other-views-tab" type="button" role="tab" aria-selected="false" aria-controls="other-views" tabindex="-1">Views</button>
+      <button id="activity-tab" type="button" role="tab" aria-selected="false" aria-controls="activity" tabindex="-1">Friends</button>
+      <button id="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="chat" tabindex="-1">Chat</button>
+      <button id="calendar-tab" type="button" role="tab" aria-selected="false" aria-controls="calendar" tabindex="-1">Google Calendar</button>
+    </div>
     <div class="header-actions">
-      <details class="theme-picker">
-        <summary class="button outline">
-          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1a1.8 1.8 0 0 0 1.2-3.1 1.7 1.7 0 0 1 1.1-2.9H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z M7 11h.1 M10 7h.1 M15 7h.1 M18 10h.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          Theme
-        </summary>
-        <fieldset id="themes">
-          <legend>Color palette</legend>
-          <label><input type="radio" name="theme" value="white" checked><span class="swatch white"></span>White</label>
-          <label><input type="radio" name="theme" value="pink"><span class="swatch pink"></span>Baby pink</label>
-          <label><input type="radio" name="theme" value="lavender"><span class="swatch lavender"></span>Lavender</label>
-          <label><input type="radio" name="theme" value="mint"><span class="swatch mint"></span>Mint</label>
-          <label><input type="radio" name="theme" value="blue"><span class="swatch blue"></span>Sky blue</label>
-          <label><input type="radio" name="theme" value="peach"><span class="swatch peach"></span>Peach</label>
-        </fieldset>
-      </details>
-      <button id="add-friend" class="button outline" type="button">Add friend</button>
+      <a href="#add-friend" id="add-friend" class="button outline" aria-label="Add friend" title="Add friend">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 20v-2a6 5 0 0 0-12 0v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M19 8v6m-3-3h6"/></svg>
+      </a>
+      <a href="#medals" id="medals-button" class="button outline" aria-label="Medals" title="Medals">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 10 4 2h5l4 7m2 1 5-8h-5l-3 5"/><circle cx="12" cy="15.5" r="6.5"/><path fill="currentColor" stroke="none" d="m12 11.5 1.2 2.5 2.8.4-2 2 .5 2.8-2.5-1.3-2.5 1.3.5-2.8-2-2 2.8-.4Z"/>
+        </svg>
+      </a>
+      <a href="#about" id="about-link" class="button outline" aria-label="About Resolve" title="About Resolve">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.25"/><path d="M11 11h1v5m-1 0h2"/><circle cx="12" cy="7.7" r="1.15" fill="currentColor" stroke="none"/>
+        </svg>
+      </a>
+      <a href="#settings" id="settings-link" class="button outline" aria-label="Settings" title="Settings">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9.8 2h4.4l.5 2.4 1.7.7 2.1-1.3 3 3-1.3 2.1.7 1.7 2.1.4v4.2l-2.1.4-.7 1.7 1.3 2.1-3 3-2.1-1.3-1.7.7-.5 2.2H9.8l-.5-2.2-1.7-.7-2.1 1.3-3-3 1.3-2.1-.7-1.7-2.1-.4V11l2.1-.4.7-1.7-1.3-2.1 3-3 2.1 1.3 1.7-.7Z" transform="translate(1.2 .3) scale(.9)"/><circle cx="12" cy="12" r="3.5"/>
+        </svg>
+      </a>
       <button id="account" class="button outline" type="button">Sign in</button>
     </div>
   </div>
@@ -38,54 +47,64 @@
   <p id="friend-notification-status" class="sr-only" role="status"></p>
   <div id="friend-notification-list"></div>
 </div>
-<main class="layout">
-  <section class="intro">
-    <h1>My resolutions</h1>
-    <button id="add" class="button primary" type="button"><span aria-hidden="true">＋</span> New resolution</button>
-  </section>
+<main class="layout" id="planner-page">
+  <h1 class="sr-only" id="planner-title">My resolutions</h1>
   <div id="planner-dashboard" class="dashboard">
     <aside class="sidebar">
       <section class="card progress">
-        <h2 id="progress-heading">Weekly progress</h2>
+        <h2 id="progress-heading">Daily progress</h2>
         <div id="flower" class="flower">
           <svg viewBox="0 0 160 144" aria-hidden="true">
             <defs><ellipse id="petal" cx="80" cy="29" rx="11" ry="16"/></defs>
+            <g class="flower-stars" fill="currentColor">
+              <path d="M27 38q0 9 8 9-8 0-8 9 0-9-8-9 8 0 8-9M131 62q0 7 7 7-7 0-7 7 0-7-7-7 7 0 7-7M119 13q0 6 5 6-5 0-5 6 0-6-5-6 5 0 5-6"/>
+              <circle cx="40" cy="25" r="2"/><circle cx="26" cy="88" r="2"/><circle cx="121" cy="101" r="1.8"/>
+            </g>
             <ellipse class="flower-ground" cx="80" cy="132" rx="39" ry="6"/>
-            <path class="flower-stem" d="M80 128Q79 102 80 50"/>
-            <path class="flower-leaf" d="M80 104Q58 105 53 84Q72 84 80 104ZM80 113Q83 95 104 93Q102 111 80 113Z"/>
-            <g class="flower-head">
-              <g class="flower-petals">
-                <use href="#petal"/><use href="#petal" transform="rotate(60 80 50)"/>
-                <use href="#petal" transform="rotate(120 80 50)"/><use href="#petal" transform="rotate(180 80 50)"/>
-                <use href="#petal" transform="rotate(240 80 50)"/><use href="#petal" transform="rotate(300 80 50)"/>
+            <g transform="translate(80 128) scale(1.12) translate(-80 -128)">
+              <path class="flower-stem" d="M80 128Q79 102 80 50"/>
+              <path class="flower-leaf" d="M80 104Q58 105 53 84Q72 84 80 104ZM80 113Q83 95 104 93Q102 111 80 113Z"/>
+              <g class="flower-head">
+                <g class="flower-petals">
+                  <use href="#petal"/><use href="#petal" transform="rotate(60 80 50)"/>
+                  <use href="#petal" transform="rotate(120 80 50)"/><use href="#petal" transform="rotate(180 80 50)"/>
+                  <use href="#petal" transform="rotate(240 80 50)"/><use href="#petal" transform="rotate(300 80 50)"/>
+                </g>
+                <circle class="flower-center" cx="80" cy="50" r="11"/>
+                <path class="flower-center-detail" d="M77 48h.1m5 0h.1m-4 4h.1m5 1h.1"/>
               </g>
-              <circle class="flower-center" cx="80" cy="50" r="11"/>
-              <path class="flower-center-detail" d="M77 48h.1m5 0h.1m-4 4h.1m5 1h.1"/>
             </g>
           </svg>
-          <strong id="percent">0%</strong><span>complete</span>
+          <strong id="percent" aria-live="polite">0%</strong><span>complete</span>
         </div>
-        <p id="progress-copy"></p>
-      </section>
-      <section class="card categories">
-        <h2>Categories</h2>
-        <div id="filters" class="filters"></div>
+        <div class="bloom-track" aria-hidden="true"><div id="bloom-fill"></div></div>
       </section>
     </aside>
     <section class="card planner">
-      <div class="planner-tabs" role="tablist" aria-label="Planner">
-        <button id="check-in-tab" type="button" role="tab" aria-selected="true" aria-controls="check-in">Weekly check-in</button>
-        <button id="activity-tab" type="button" role="tab" aria-selected="false" aria-controls="activity" tabindex="-1">Activity</button>
-        <button id="friend-resolutions-tab" type="button" role="tab" aria-selected="false" aria-controls="friend-resolutions" tabindex="-1">Shared resolutions</button>
-        <button id="chat-tab" type="button" role="tab" aria-selected="false" aria-controls="chat" tabindex="-1">Chat</button>
-        <button id="calendar-tab" type="button" role="tab" aria-selected="false" aria-controls="calendar" tabindex="-1">Google Calendar</button>
-      </div>
       <div id="planner-controls" class="planner-top">
-        <div><h2 id="planner-heading">Weekly check-in</h2><p id="week-label"></p></div>
-        <div class="week-controls">
+        <div><h2 id="planner-heading">Daily check-in</h2><p id="week-label"></p></div>
+        <div class="planner-actions">
+        <div id="date-controls" class="week-controls">
+          <label id="daily-jump" title="Jump to date" hidden>
+            <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2"/></svg>
+            <input id="daily-date" type="date" aria-label="Jump to date">
+          </label>
           <button id="previous" class="button outline arrow" aria-label="Previous week">‹</button>
           <button id="current" class="button outline">Today</button>
           <button id="next" class="button outline arrow" aria-label="Next week">›</button>
+        </div>
+        <div id="friend-resolutions" hidden>
+          <button id="friend-new-resolution" class="button outline" type="button" title="Launch a challenge" aria-label="Launch a challenge" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H3q0 6 5 6m9-6h4q0 6-5 6m-4 2v5m-4 1h8"/></svg>
+          </button>
+          <button id="friend-share-resolutions" class="button outline" type="button" title="Manage sharing" aria-label="Manage sharing" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 10 6-3m-6 7 6 3"/></svg>
+          </button>
+          <span id="friend-resolutions-status" class="sr-only" role="status"></span>
+        </div>
+        <button id="add" class="button primary" type="button" aria-label="New resolution" title="New resolution">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+      </button>
         </div>
       </div>
       <div id="planner-toolbar" class="planner-toolbar">
@@ -94,13 +113,27 @@
         <button type="button" data-view="month" aria-pressed="false">Month</button>
         <button type="button" data-view="year" aria-pressed="false">Year</button>
       </div>
+      <select id="history-filter" aria-label="Filter by resolution" hidden></select>
       <label class="jump-date">Jump to date <input id="jump-date" type="date"></label>
       </div>
       <div id="check-in" role="tabpanel" aria-labelledby="check-in-tab">
-        <div class="grid-scroll"><table id="grid" role="table" aria-label="Weekly resolution check-ins"></table></div>
-        <div id="overview" class="overview" hidden></div>
-        <p id="planner-note" class="planner-note"><span aria-hidden="true">ⓘ</span> Check off any day, including outside a resolution’s schedule. Select + beside a checked day to add a photo.</p>
+    <section id="resolution-invitations" tabindex="-1" class="resolution-invitations" aria-labelledby="resolution-invitations-heading" hidden>
+      <h3 id="resolution-invitations-heading">Challenge invitations</h3>
+      <p id="resolution-invite-status" role="status"></p>
+      <ul id="resolution-invite-list" class="friends-list"></ul>
+    </section>
+
+        <div class="grid-scroll"><table id="grid" class="daily-grid" role="table" aria-label="Daily resolution check-ins"></table></div>
+        <p class="planner-note">Select a resolution to edit it. You can also log a check-in outside its schedule.</p>
       </div>
+      <div id="other-views" role="tabpanel" aria-labelledby="other-views-tab" hidden>
+        <div id="history-key"></div>
+        <div id="overview"></div>
+      </div>
+      <dialog id="history-dialog" aria-labelledby="history-date">
+        <div class="dialog-heading"><h2 id="history-date"></h2><button type="button" class="close" aria-label="Close">×</button></div>
+        <ul id="history-tasks"></ul>
+      </dialog>
       <section id="calendar" role="tabpanel" aria-labelledby="calendar-tab" hidden>
         <div class="calendar-actions">
           <p id="calendar-status" role="status"></p>
@@ -127,29 +160,56 @@
           </section>
           <div class="friends-layout">
             <aside class="friends-sidebar" aria-label="Friends and requests">
-              <h3>Friends</h3>
+              <div class="chat-tools">
+              <input id="chat-search" type="search" placeholder="Search chats" aria-label="Search friends or groups">
+              <button type="button" class="button outline" id="new-group" title="New group" aria-label="New group">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3.4"/><path d="M2 20v-1a6 5 0 0 1 12 0v1M14 5a3 3 0 0 1 0 6m2 4q2 1 2 5M20 4v6m-3-3h6"/></svg>
+              </button>
+              </div>
+              <p id="chat-no-results" role="status" hidden>No matches found.</p>
+              <h3 id="groups-title" hidden>Groups</h3>
+              <ul id="groups-list" class="friends-list"></ul>
+              <h3 id="friends-title">Friends</h3>
               <ul id="friends-list" class="friends-list"></ul>
               <section id="friend-outgoing" hidden><h3>Sent requests</h3><ul class="friends-list"></ul></section>
-              <button id="friend-remove" class="button outline" type="button" hidden>Remove friend</button>
             </aside>
             <div id="friend-chat-content">
-              <h2 id="friend-messages-heading">Chat</h2>
+              <div class="chat-heading">
+                <div id="chat-avatar"></div>
+                <div class="chat-identity">
+                  <h2 id="friend-messages-heading">Chat</h2>
+                  <p id="group-people" hidden></p>
+                </div>
+                <details id="chat-options" hidden>
+                  <summary aria-label="Conversation options" title="Conversation options">•••</summary>
+                  <div class="chat-options-list">
+                <button id="friend-clear-messages" class="button outline friend-clear-messages" type="button" hidden>Clear chat history</button>
+              <button id="rename-group" class="button outline" type="button" hidden>Rename group</button>
+              <button id="delete-group" class="button outline" type="button" hidden>Delete group</button>
+              <button id="leave-group" class="button outline" type="button" hidden>Leave group</button>
+              <button id="friend-remove" class="button outline" type="button" hidden>Remove friend</button>
+                  </div>
+                </details>
+              </div>
               <p id="friend-chat-empty">Choose a friend to start chatting.</p>
               <section id="friend-messages" class="friend-messages" aria-labelledby="friend-messages-heading" hidden>
-                <button id="friend-clear-messages" class="button outline friend-clear-messages" type="button" hidden>Clear chat history</button>
                 <div id="friend-message-scroll" class="friend-message-scroll" tabindex="0" aria-label="Conversation">
                   <button id="friend-load-messages" class="button outline" type="button" hidden>Load earlier messages</button>
                   <ol id="friend-message-list"></ol>
                 </div>
                 <p id="friend-message-status" role="status"></p>
                 <form id="friend-message-form" action="/api/friends/messages" method="post">
-                  <label for="friend-message-body">Message</label>
+
                   <div class="friend-message-compose">
-                    <textarea id="friend-message-body" aria-describedby="friend-message-flag" name="body" rows="2" maxlength="1000"></textarea>
-                    <button class="button primary" type="submit">Send</button>
+                    <button id="friend-message-photo-choose" class="button outline" type="button" aria-label="Attach photo" title="Attach photo">
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg>
+                    </button>
+                    <textarea placeholder="Write a message…" id="friend-message-body" aria-describedby="friend-message-flag" aria-label="Message" name="body" rows="1" maxlength="1000"></textarea>
+                    <button class="button primary" type="submit" title="Send message" aria-label="Send message">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+                    </button>
                   </div>
                   <div class="friend-photo-controls">
-                    <button id="friend-message-photo-choose" class="button outline" type="button" aria-label="Attach photo" title="Attach photo">+</button>
                     <input id="friend-message-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
                     <span id="friend-message-photo-name" role="status"></span>
                     <button id="friend-message-photo-remove" class="button outline" type="button" hidden>Remove photo</button>
@@ -161,73 +221,165 @@
           </div>
         </div>
       </section>
-      <section id="friend-resolutions" role="tabpanel" aria-labelledby="friend-resolutions-tab" hidden>
-        <div class="friends friend-resolutions">
-          <div class="friend-resolutions-header">
-            <h2>Shared resolutions</h2>
-            <div class="friend-buttons">
-              <button id="friend-new-resolution" class="button primary" type="button" hidden>Launch a challenge</button>
-              <button id="friend-share-resolutions" class="button outline" type="button" hidden>Manage sharing</button>
-            </div>
-          </div>
-          <p id="friend-resolutions-status" role="status"></p>
-        </div>
-        <section id="resolution-invitations" class="resolution-invitations" aria-labelledby="resolution-invitations-heading" hidden>
-          <h3 id="resolution-invitations-heading">Challenge invitations</h3>
-          <p id="resolution-invite-status" role="status"></p>
-          <ul id="resolution-invite-list" class="friends-list"></ul>
-        </section>
-        <div id="challenge-check-ins" class="friends" hidden>
-          <div class="friend-resolutions-header">
-            <h3 id="challenge-week"></h3>
-            <div class="friend-buttons">
-              <button id="challenge-previous" class="button outline arrow" type="button" aria-label="Previous week">‹</button>
-              <button id="challenge-today" class="button outline" type="button">Today</button>
-              <button id="challenge-next" class="button outline arrow" type="button" aria-label="Next week">›</button>
-            </div>
-          </div>
-          <p id="challenge-status" role="status"></p>
-          <div id="challenge-list"></div>
-        </div>
-      </section>
       <section id="activity" class="friends" role="tabpanel" aria-labelledby="activity-tab" hidden>
-        <div class="activity-layout">
-          <aside id="activity-leaderboard" class="activity-leaderboard" aria-labelledby="activity-leaderboard-heading" hidden>
-            <h3 id="activity-leaderboard-heading">Weekly leaderboard</h3>
-            <p id="activity-leaderboard-week"></p>
-            <ol id="activity-ranks"></ol>
-            <p id="activity-no-ranks" hidden>No check-ins yet this week.</p>
-          </aside>
-          <div class="activity-feed">
-            <h2>Friends’ weekly activity</h2>
-            <div class="activity-week-bar">
-              <p id="activity-week"></p>
-              <div id="activity-week-controls" class="friend-buttons" aria-label="Activity week" hidden>
-                <button id="activity-previous" class="button outline arrow" type="button" aria-label="Previous activity week">‹</button>
-                <button id="activity-current" class="button outline" type="button">This week</button>
-                <button id="activity-next" class="button outline arrow" type="button" aria-label="Next activity week">›</button>
-              </div>
-            </div>
-            <p id="activity-status" role="status"></p>
-            <p id="activity-kudos-status" role="status"></p>
-            <div id="activity-list"></div>
+        <div class="activity-top">
+          <div id="my-daily-ring"></div>
+          <div><h2 id="activity-date"></h2><p>Daily progress across visible resolutions</p></div>
+          <div id="activity-controls" class="week-controls" aria-label="Activity date" hidden>
+            <button id="activity-previous" class="button outline arrow" type="button" aria-label="Previous day">‹</button>
+            <button id="activity-current" class="button outline" type="button">Today</button>
+            <button id="activity-next" class="button outline arrow" type="button" aria-label="Next day">›</button>
           </div>
         </div>
+        <p id="activity-status" role="status"></p>
+        <p id="activity-kudos-status" role="status"></p>
+        <section id="group-progress" hidden><h3>Group progress</h3><div id="group-rings"></div></section>
+        <div id="activity-list"></div>
       </section>
     </section>
   </div>
+  <dialog id="challenge-details" aria-labelledby="challenge-heading">
+    <div class="dialog-heading"><h2 id="challenge-heading">Challenge details</h2>
+      <form method="dialog"><button class="close" aria-label="Close challenge details">×</button></form>
+    </div>
+    <div id="challenge-check-ins" class="friends" hidden>
+      <p id="challenge-status" role="status"></p>
+      <div id="challenge-list"></div>
+    </div>
+  </dialog>
   <p id="status" role="status"></p>
 </main>
+<div id="utility-layout" class="layout" hidden>
+  <nav class="utility-nav card" aria-label="Resolve pages">
+    <a href="#" class="back-link">← Back to planner</a>
+  </nav>
+<main id="about-page" class="utility-page" hidden>
+  <h1 tabindex="-1">About Resolve</h1>
+  <section class="card guide-intro">
+    <p>Choose a goal, set a rhythm, and watch your flower grow as you follow through. Start small with something you can do today, like reading five pages.</p>
+    <button class="button primary" data-guide-tab="check-in">Open Daily check-in</button>
+  </section>
+  <section class="card guide-steps">
+    <h2>Your first resolution</h2>
+    <ol>
+      <li><strong>Make a plan</strong><p>In Daily check-in, select <b>+</b>. Give your resolution a name, choose a category, and set the start date, duration, and repeat schedule. Save it.</p></li>
+      <li><strong>Mark it complete</strong><p>Tap the circle beside a task. Tap again to undo. Use the arrows or calendar icon to pick another date, then select <b>Today</b> to return.</p></li>
+      <li><strong>Watch it grow</strong><p>Your flower and progress bar reflect the selected day. Select a resolution’s name to edit it. When signed in, use the camera beside a completed task to add a photo.</p></li>
+    </ol>
+  </section>
+  <section class="card guide-history">
+    <h2>Reading your calendar</h2>
+    <p>Open <b>Views</b> to review your week, month, or year. Filter by resolution or select a calendar date for a full task list. To change a check-in, return to Daily check-in.</p>
+    <div id="guide-key"></div>
+    <p>A rose dot marks a past task that was due but left unchecked. Partial means you finished some of the day’s tasks. An empty ring means there’s still time.</p>
+    <button class="back-link" data-guide-tab="other-views">Explore Views →</button>
+  </section>
+  <section class="card guide-more">
+    <h2>More ways to use Resolve</h2>
+    <details><summary>Accounts and privacy</summary><p>Guest changes stay in this browser. Sign in to use your account across devices. New personal resolutions are visible to friends by default. Turn on <b>Private</b> beside a resolution to hide it from your friends’ activity feed.</p></details>
+    <details><summary>Friends and shared resolutions</summary><p>Use the person-plus icon to choose a username and add friends by username or invite link. In <b>Friends</b>, see daily progress and give weekly kudos. Under <b>Daily check-in</b>, use the trophy to launch a challenge and the share icon to manage sharing. Select a shared resolution to manage it. Find daily group progress in Friends.</p></details>
+    <details><summary>Chat and groups</summary><p>Search for a friend in Chat or select the group icon beside search and choose at least two friends. Use the pencil or trash icon on your messages. Open the three-dot menu to rename or leave a group. Only its creator can delete it for everyone.</p></details>
+    <details><summary>Medals, calendar, and settings</summary><p>Open the medal icon to see what you’ve earned and how to unlock more. Use <b>Google Calendar</b> to connect your calendar. The gear opens <a href="#settings">Settings</a>, where you can update your profile, choose a theme, or sign out.</p></details>
+  </section>
+</main>
+<main id="settings-page" class="utility-page" hidden>
+  <h1 tabindex="-1">Settings</h1>
+  <p>Manage your profile, color palette, and account.</p>
+  <section class="card">
+    <h2>Profile</h2>
+    <button class="button primary" id="settings-login">Sign in</button>
+    <form id="profile-form" hidden>
+      <label>Account name<input name="displayName" autocomplete="name" maxlength="60"></label>
+      <label>Username<input name="username" autocomplete="username" pattern="[A-Za-z0-9_]{3,24}" maxlength="24" autocapitalize="none" spellcheck="false"></label>
+      <small>Friends can find you by username. Use 3–24 letters, numbers or underscores.</small>
+      <label>Email<input name="email" type="email" required maxlength="254" autocomplete="email"></label>
+      <small id="google-email-help" hidden>Your Google sign-in stays the same when you change your Resolve email.</small>
+      <label id="email-confirm" hidden>Current password<input type="password" name="password" autocomplete="current-password"></label>
+      <button class="button primary">Save changes</button>
+    </form>
+    <p id="profile-status" role="status"></p>
+  </section>
+  <section class="card theme-picker">
+    <h2>Theme</h2>
+        <fieldset id="themes">
+          <legend>Color palette</legend>
+          <label><input type="radio" name="theme" value="white" checked><span class="swatch white"></span>White</label>
+          <label><input type="radio" name="theme" value="pink"><span class="swatch pink"></span>Baby pink</label>
+          <label><input type="radio" name="theme" value="lavender"><span class="swatch lavender"></span>Lavender</label>
+          <label><input type="radio" name="theme" value="mint"><span class="swatch mint"></span>Mint</label>
+          <label><input type="radio" name="theme" value="blue"><span class="swatch blue"></span>Sky blue</label>
+          <label><input type="radio" name="theme" value="peach"><span class="swatch peach"></span>Peach</label>
+        </fieldset>
+    <p id="theme-status" role="status"></p>
+  </section>
+  <section class="card" id="settings-actions" hidden>
+    <h2>Account</h2>
+    <div class="dialog-actions">
+      <button id="sign-out" class="button outline">Sign out</button>
+      <button id="delete-account" type="button" class="button danger">Delete account</button>
+    </div>
+    <p id="settings-error" role="alert"></p>
+  </section>
+</main>
+<main id="medals-page" class="utility-page" hidden>
+  <h1 tabindex="-1">Medals</h1>
+  <section class="card medal-summary">
+    <div><h2>Your collection</h2><p id="account-medals-status" role="status"></p></div>
+    <progress id="medal-progress" value="0" max="16" aria-label="Medals earned"></progress>
+  </section>
+  <div class="view-switch" id="medal-filter" role="group" aria-label="Filter medals">
+    <button type="button" aria-pressed="true">All</button>
+    <button type="button" aria-pressed="false">Earned</button>
+    <button type="button" aria-pressed="false">Locked</button>
+  </div>
+  <ul id="account-medals-list"></ul>
+  <p id="medal-empty" hidden></p>
+</main>
+<main id="add-friend-page" class="utility-page" hidden>
+  <h1 tabindex="-1">Add friend</h1>
+  <p>Choose a username so friends can find you, then send a request or share an invite.</p>
+  <button id="friend-login" class="button primary" hidden>Sign in to add friends</button>
+  <div id="friend-tools" hidden>
+  <form id="friend-profile-form" class="friend-form card">
+    <h2>Your profile</h2>
+    <label>Your username<input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="friend-name-help"></label>
+    <p id="friend-name-help">Use 3–24 letters, numbers, or underscores.</p>
+    <button class="button outline" type="submit">Save username</button>
+  </form>
+  <div id="friend-dialog-actions" hidden>
+    <form id="friend-request-form" class="friend-form card">
+      <h2>Find a friend</h2>
+      <label>Friend’s username<input name="username" required maxlength="25" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <button class="button primary" type="submit">Send request</button>
+    </form>
+    <div class="friend-form card">
+      <h2>Invite by link</h2>
+      <p>Share a personal link with a friend. It stays valid for seven days.</p>
+      <button id="friend-make-link" class="button outline" type="button">Create invite link</button>
+      <div id="friend-link-actions" hidden>
+        <label>Invite message<textarea id="friend-link" rows="6" readonly></textarea></label>
+        <div class="friend-buttons">
+          <button id="friend-share" class="button primary" type="button" hidden>Share invite</button>
+          <button id="friend-copy" class="button outline" type="button">Copy invite</button>
+        </div>
+
+      </div>
+    </div>
+  </div>
+  <p id="friend-dialog-status" role="status"></p>
+</div>
+</main>
+</div>
 <footer class="site-footer">© 2026 Elisa Duan. All rights reserved.</footer>
-<dialog id="goal-dialog">
+<dialog id="goal-dialog" class="editor" aria-labelledby="goal-heading">
   <form id="goal-form">
     <div class="dialog-heading"><h2 id="goal-heading">New resolution</h2><button type="button" class="close" aria-label="Close">×</button></div>
-    <label>Resolution<input name="title" maxlength="90" required placeholder="e.g. Read 20 pages"></label>
-    <fieldset id="category-choices" class="choice-group"><legend>Category</legend></fieldset>
+    <label>Resolution<input name="title" autofocus maxlength="90" required placeholder="e.g. Read 20 pages"></label>
     <div class="goal-dates">
       <label>Start date<input name="start" type="date" required></label>
       <label id="end-field" hidden>End date<input name="end" type="date"></label>
     </div>
+    <fieldset id="category-choices" class="choice-group"><legend>Category</legend></fieldset>
     <fieldset class="choice-group"><legend>Duration</legend>
       <label><input type="radio" name="duration" value="week" checked><span>Week</span></label>
       <label><input type="radio" name="duration" value="month"><span>Month</span></label>
@@ -261,7 +413,7 @@
       <label><input type="radio" name="weekday" value="6"><span>Saturday</span></label>
       <label><input type="radio" name="weekday" value="0"><span>Sunday</span></label>
     </fieldset>
-    <fieldset id="goal-friend-choices" class="friend-share-choices" hidden disabled><legend>Invite one or more friends</legend></fieldset>
+    <fieldset id="goal-friend-choices" class="friend-share-choices" hidden disabled><legend>Invite friends</legend></fieldset>
     <p id="goal-error" role="alert"></p>
     <div class="dialog-actions"><button id="delete" class="button danger" type="button" hidden>Delete</button><button id="goal-submit" class="button primary" type="submit">Save resolution</button></div>
   </form>
@@ -271,11 +423,6 @@
     <div class="dialog-heading"><h2 id="account-heading">Sign in</h2><button type="button" class="close" aria-label="Close">×</button></div>
     <p id="account-invite-note" hidden>You’ve been invited to Resolve. Create an account or sign in to accept.</p>
     <p id="account-email" hidden></p>
-    <section id="account-medals" aria-labelledby="account-medals-heading" hidden>
-      <h3 id="account-medals-heading">Medals</h3>
-      <p id="account-medals-status" role="status"></p>
-      <ul id="account-medals-list"></ul>
-    </section>
     <div id="credentials">
       <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
       <label>Resolve password<input name="password" type="password" minlength="8" maxlength="128" required></label>
@@ -285,35 +432,19 @@
       <p id="google-note" hidden>Continue with Google becomes available once a Google OAuth client is connected. You can use a Gmail address with email signup now.</p>
     </div>
     <p id="account-error" role="alert"></p>
-    <div class="dialog-actions"><button id="switch-mode" type="button" class="button text-button">Create account</button><button id="delete-account" type="button" class="button danger" hidden>Delete account</button><button id="account-submit" class="button primary">Sign in</button></div>
+    <div class="dialog-actions"><button id="switch-mode" type="button" class="button text-button">Create account</button><button id="account-submit" class="button primary">Sign in</button></div>
   </form>
 </dialog>
-<dialog id="friend-dialog" aria-labelledby="friend-dialog-title">
-  <div class="dialog-heading"><h2 id="friend-dialog-title">Add friend</h2><button type="button" class="close" aria-label="Close">×</button></div>
-  <form id="friend-profile-form" class="friend-form">
-    <label>Your username<input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="friend-name-help"></label>
-    <p id="friend-name-help">Use 3–24 letters, numbers, or underscores.</p>
-    <button class="button outline" type="submit">Save username</button>
+<dialog id="group-dialog" aria-labelledby="group-title">
+  <form id="group-form">
+    <div class="dialog-heading"><h2 id="group-title">New group</h2><button type="button" class="close" aria-label="Close">×</button></div>
+    <label>Group name<input name="groupName" maxlength="60" required placeholder="Running club"></label>
+    <fieldset><legend>Choose at least two friends</legend><div id="group-options"></div></fieldset>
+    <p role="alert" id="group-error"></p>
+    <div class="dialog-actions"><button class="button primary">Create group</button></div>
   </form>
-  <div id="friend-dialog-actions" hidden>
-    <form id="friend-request-form" class="friend-form">
-      <label>Friend’s username<input name="username" required maxlength="25" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      <button class="button primary" type="submit">Send request</button>
-    </form>
-    <div class="friend-form">
-      <button id="friend-make-link" class="button outline" type="button">Create invite link</button>
-      <div id="friend-link-actions" hidden>
-        <label>Invite message<textarea id="friend-link" rows="6" readonly></textarea></label>
-        <div class="friend-buttons">
-          <button id="friend-share" class="button primary" type="button" hidden>Share invite</button>
-          <button id="friend-copy" class="button outline" type="button">Copy invite</button>
-        </div>
-        <p>The link expires seven days after it’s created.</p>
-      </div>
-    </div>
-  </div>
-  <p id="friend-dialog-status" role="status"></p>
 </dialog>
+
 <dialog id="join-invite-dialog" aria-labelledby="join-invite-heading">
   <form id="join-invite-form">
     <div class="dialog-heading"><h2 id="join-invite-heading">Join your friend on Resolve</h2><button type="button" class="close" aria-label="Close">×</button></div>
@@ -324,9 +455,9 @@
     <div class="dialog-actions"><button class="button primary" type="submit">Accept invite</button></div>
   </form>
 </dialog>
-<dialog id="friend-resolutions-dialog" aria-labelledby="friend-share-heading">
+<dialog class="editor" id="friend-resolutions-dialog" aria-labelledby="friend-share-heading">
   <form id="friend-resolution-form">
-    <div class="dialog-heading"><h2 id="friend-share-heading">Manage shared resolutions</h2><button type="button" class="close" aria-label="Close">×</button></div>
+    <div class="dialog-heading"><h2 id="friend-share-heading">Manage sharing</h2><button type="button" class="close" aria-label="Close">×</button></div>
     <label for="friend-share-recipient">Friend</label>
     <select id="friend-share-recipient"></select>
     <fieldset id="friend-share-choices" class="friend-share-choices"><legend>Resolutions to share</legend></fieldset>
@@ -334,6 +465,14 @@
     <div class="dialog-actions"><button class="button primary" type="submit">Save sharing</button></div>
   </form>
 </dialog>
+  <dialog id="kudos-celebration" aria-labelledby="kudos-from">
+    <form method="dialog">
+      <div id="kudos-confetti" aria-hidden="true"></div>
+      <span aria-hidden="true">♥</span>
+      <h2 id="kudos-from"></h2>
+      <button class="button primary">Continue</button>
+    </form>
+  </dialog>
   <dialog id="medal-celebration" aria-labelledby="medal-celebration-heading">
     <form method="dialog">
       <div id="medal-confetti" aria-hidden="true"></div>

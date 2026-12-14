@@ -1,7 +1,7 @@
 import { checkInMedals, medals as medalCatalog } from './public/medals.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { containsSlur } from './message-moderation.mjs';
-import { addDays, checkInCount, dateKey, endDate, parseDate, trackerStats, weekFor } from './public/schedule.js';
+import { addDays, checkInCount, dateKey, endDate, parseDate, resolutionStatus, trackerStats, weekFor } from './public/schedule.js';
 
 const username = value => typeof value === 'string' ? value.trim().toLowerCase().replace(/^@/, '') : '';
 const validInvite = value => typeof value === 'string' && /^[a-f0-9]{48}$/.test(value);
@@ -76,6 +76,26 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       removed INTEGER NOT NULL,
       PRIMARY KEY (account, goal)
     );
+    CREATE TABLE IF NOT EXISTS chat_groups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS chat_members (
+      room INTEGER REFERENCES chat_groups(id) ON DELETE CASCADE,
+      account INTEGER REFERENCES friend_profiles(account) ON DELETE CASCADE,
+      cleared INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(room,account)
+    );
+    CREATE INDEX IF NOT EXISTS chat_members_account ON chat_members(account);
+    CREATE TABLE IF NOT EXISTS group_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, sender INTEGER REFERENCES friend_profiles(account) ON DELETE CASCADE,
+      recipient INTEGER REFERENCES chat_groups(id) ON DELETE CASCADE, client_key TEXT NOT NULL,
+      body TEXT NOT NULL, sent_at INTEGER NOT NULL, edited INTEGER NOT NULL DEFAULT 0,
+      photo TEXT, UNIQUE(sender,client_key)
+    );
+    CREATE INDEX IF NOT EXISTS group_thread ON group_messages(recipient,id);
+    CREATE TRIGGER IF NOT EXISTS empty_chat AFTER DELETE ON chat_members
+      WHEN NOT EXISTS (SELECT 1 FROM chat_members WHERE room=OLD.room)
+      BEGIN DELETE FROM chat_groups WHERE id=OLD.room; END;
     CREATE TABLE IF NOT EXISTS friend_messages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       sender INTEGER NOT NULL REFERENCES friend_profiles(account),
@@ -136,6 +156,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       );
     END;
   `);
+  if (!(await db.prepare('PRAGMA table_info(chat_groups)').all()).some(column => column.name === 'creator')) {
+    await db.exec('ALTER TABLE chat_groups ADD COLUMN creator INTEGER REFERENCES accounts(id) ON DELETE SET NULL');
+  }
   if (!(await db.prepare('PRAGMA table_info(resolution_shares)').all()).some(column => column.name === 'accepted')) {
     await db.exec('ALTER TABLE resolution_shares ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0');
   }
@@ -186,9 +209,51 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     ORDER BY p.username, s.goal
   `);
 
+  // Negative conversation IDs identify groups. Database keys stay positive.
+  const member = db.prepare('SELECT cleared FROM chat_members WHERE room = ? AND account = ?');
+  const canChat = (account, id) => Number.isSafeInteger(id) && id < 0
+    ? member.get(-id, account) : canShare(account, id);
+
+  async function createGroup(account, data) {
+    const name = typeof data.name === 'string' ? data.name.trim() : '';
+    const ids = Array.isArray(data.members) ? [...new Set(data.members)] : [];
+    if (!name || name.length > 60 || containsSlur(name)) return error(400, 'Choose a different group name.');
+    if (ids.length < 2 || ids.length > 30) return error(400, 'Choose 2–30 friends.');
+    for (const id of ids) {
+      if (!await canShare(account, id)) return error(403, 'Only accepted friends can be added.');
+    }
+    const { id } = await db.prepare('INSERT INTO chat_groups(name,creator) VALUES (?,?) RETURNING id').get(name,account);
+    for (const person of [account, ...ids]) {
+      await db.prepare('INSERT INTO chat_members(room,account) VALUES (?,?)').run(id, person);
+    }
+    return ok({ id: -id });
+  }
+
+  async function groupsFor(account) {
+    const rows = await db.prepare(`
+      SELECT -g.id AS id, g.name, g.creator=mine.account AS isCreator, group_concat(p.username, ', ') AS members,
+        EXISTS(SELECT 1 FROM group_messages m WHERE m.recipient=g.id AND m.sender<>mine.account
+          AND m.id>mine.seen AND (m.body<>'' OR m.photo IS NOT NULL)) AS unread
+      FROM chat_members mine JOIN chat_groups g ON g.id=mine.room
+      JOIN chat_members other ON other.room=g.id JOIN friend_profiles p ON p.account=other.account
+      WHERE mine.account=? GROUP BY g.id ORDER BY g.name
+    `).all(account);
+    return rows;
+  }
+
   async function messages(account, other, before) {
-    if (!await canShare(account, other)) return error(404, 'Choose an accepted friend.');
+    if (!await canChat(account, other)) return error(404, 'Conversation unavailable.');
     if (before !== undefined && (!Number.isSafeInteger(before) || before <= 0)) return error(400, 'Invalid message cursor.');
+    if (other < 0) {
+      const { cleared } = await member.get(-other, account);
+      const rows = await db.prepare(`
+        SELECT m.id, m.sender = ? AS own, p.username, body, sent_at AS sentAt, edited, photo IS NOT NULL AS hasPhoto
+        FROM group_messages m JOIN friend_profiles p ON p.account=m.sender
+        WHERE recipient=? AND m.id>? AND m.id<? AND (body<>'' OR photo IS NOT NULL)
+        ORDER BY m.id DESC LIMIT 51
+      `).all(account, -other, cleared, before ?? Number.MAX_SAFE_INTEGER);
+      return ok({ messages: rows.slice(0, 50).reverse(), hasEarlier: rows.length > 50, clearedThrough: cleared });
+    }
     const history = await db.prepare('SELECT cleared_through FROM friend_message_reads WHERE recipient = ? AND sender = ?')
       .get(account, other);
     const clearedThrough = history?.cleared_through ?? 0;
@@ -202,6 +267,11 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   }
 
   async function clearMessages(account, { friend }) {
+    if (Number.isSafeInteger(friend) && friend < 0 && await member.get(-friend, account)) {
+      const { last } = await db.prepare('SELECT coalesce(max(id),0) AS last FROM group_messages WHERE recipient=?').get(-friend);
+      await db.prepare('UPDATE chat_members SET cleared=?, seen=? WHERE room=? AND account=?').run(last,last,-friend,account);
+      return messages(account, friend);
+    }
     if (!await canShare(account, friend)) return error(404, 'Choose an accepted friend.');
     const { through } = await db.prepare(`
       SELECT coalesce(max(id), 0) AS through FROM friend_messages
@@ -227,18 +297,31 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     GROUP BY m.sender, p.username ORDER BY id DESC
   `);
 
-  async function unread(account) {
+  async function unread(account, week) {
     const messages = await unreadMessages.all(account);
+    const groups = await db.prepare(`
+      SELECT max(m.id) AS id, -g.id AS sender, g.name AS groupName
+      FROM chat_members c JOIN chat_groups g ON g.id=c.room JOIN group_messages m ON m.recipient=c.room
+      WHERE c.account=? AND m.sender<>c.account AND m.id>c.seen AND (m.body<>'' OR m.photo IS NOT NULL)
+      GROUP BY g.id
+    `).all(account);
+    messages.push(...groups);
     const requests = await db.prepare(`
       SELECT p.account AS sender, p.username FROM friendships AS f
       JOIN friend_profiles AS p ON p.account = f.requester
       WHERE (f.first_account = ? OR f.second_account = ?) AND f.accepted = 0 AND f.requester <> ?
     `).all(account, account, account);
     const { pending: resolutions } = await resolutionInvites(account, true);
-    return ok({ unread: Boolean(messages.length), messages, requests, resolutions });
+    const kudos = week && validWeek(week) ? await receivedKudosSenders.all(account, week, account, week) : [];
+    return ok({ unread: Boolean(messages.length), messages, requests, resolutions, kudos, week });
   }
 
   async function markMessagesRead(account, { friend, through }) {
+    if (Number.isSafeInteger(friend) && friend < 0 && Number.isSafeInteger(through)) {
+      await db.prepare(`UPDATE chat_members SET seen=max(seen,?) WHERE room=? AND account=?
+        AND EXISTS(SELECT 1 FROM group_messages WHERE recipient=? AND id=?)`).run(through,-friend,account,-friend,through);
+      return ok({});
+    }
     if (!await canShare(account, friend)) return error(404, 'Choose an accepted friend.');
     if (!Number.isSafeInteger(through) || through <= 0 ||
         !await db.prepare('SELECT 1 FROM friend_messages WHERE id = ? AND sender = ? AND recipient = ?').get(through, friend, account)) {
@@ -262,14 +345,16 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   async function sendMessage(account, data) {
     const { friend, key, photo = null } = data;
     const body = typeof data.body === 'string' ? data.body.trim() : '';
-    if (!await canShare(account, friend)) return error(404, 'Choose an accepted friend.');
+    if (!await canChat(account, friend)) return error(404, 'Conversation unavailable.');
+    const table = friend < 0 ? 'group_messages' : 'friend_messages';
+    const recipient = Math.abs(friend);
     if ((!body && photo === null) || body.length > 1000 || typeof key !== 'string' || !/^[a-f0-9-]{36}$/.test(key)) {
       return error(400, 'Enter a message of 1–1,000 characters.');
     }
     if (photo !== null && !validPhoto(photo)) return error(400, 'Choose a valid, smaller photo.');
-    const existing = await db.prepare('SELECT recipient, body, photo FROM friend_messages WHERE sender = ? AND client_key = ?').get(account, key);
+    const existing = await db.prepare(`SELECT recipient, body, photo FROM ${table} WHERE sender = ? AND client_key = ?`).get(account, key);
     if (existing) {
-      if (existing.recipient !== friend || existing.body !== body || existing.photo !== photo) return error(409, 'This message was already sent.');
+      if (existing.recipient !== recipient || existing.body !== body || existing.photo !== photo) return error(409, 'This message was already sent.');
       return messages(account, friend);
     }
     if (containsSlur(body)) {
@@ -279,22 +364,24 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       };
     }
     const now = Date.now();
-    if ((await db.prepare('SELECT count(*) AS count FROM friend_messages WHERE sender = ? AND sent_at > ?').get(account, now - 60_000)).count >= 30) {
+    if ((await db.prepare(`SELECT count(*) AS count FROM ${table} WHERE sender = ? AND sent_at > ?`).get(account, now - 60_000)).count >= 30) {
       return error(429, 'Too many messages. Try again in a minute.');
     }
-    await db.prepare('INSERT INTO friend_messages (sender, recipient, client_key, body, sent_at, photo) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(account, friend, key, body, now, photo);
+    await db.prepare(`INSERT INTO ${table} (sender, recipient, client_key, body, sent_at, photo) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(account, recipient, key, body, now, photo);
     return messages(account, friend);
   }
 
   async function changeMessage(account, { friend, id, body }, deleting) {
-    if (!await canShare(account, friend)) return error(404, 'Choose an accepted friend.');
+    if (!await canChat(account, friend)) return error(404, 'Conversation unavailable.');
+    const table = friend < 0 ? 'group_messages' : 'friend_messages';
+    const recipient = Math.abs(friend);
     if (!Number.isSafeInteger(id) || id <= 0) return error(400, 'Choose a message.');
     const replacement = typeof body === 'string' ? body.trim() : '';
     const message = await db.prepare(`
-      SELECT photo IS NOT NULL AS hasPhoto FROM friend_messages
+      SELECT photo IS NOT NULL AS hasPhoto FROM ${table}
       WHERE id = ? AND sender = ? AND recipient = ? AND (body <> '' OR photo IS NOT NULL)
-    `).get(id, account, friend);
+    `).get(id, account, recipient);
     if (!message) return error(404, 'This sent message is no longer available.');
     if (!deleting && ((!replacement && !message.hasPhoto) || replacement.length > 1000)) {
       return error(400, 'Enter a message of 1–1,000 characters.');
@@ -303,14 +390,19 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       return { status: 422, body: { code: 'message_flagged', error: 'Message flagged for a slur. Edit it before saving.' } };
     }
     const changed = await db.prepare(`
-      UPDATE friend_messages SET body = ?, edited = 1, photo = CASE WHEN ? THEN NULL ELSE photo END
+      UPDATE ${table} SET body = ?, edited = 1, photo = CASE WHEN ? THEN NULL ELSE photo END
       WHERE id = ? AND sender = ? AND recipient = ? AND (body <> '' OR photo IS NOT NULL)
-    `).run(deleting ? '' : replacement, Number(deleting), id, account, friend);
+    `).run(deleting ? '' : replacement, Number(deleting), id, account, recipient);
     if (!changed.changes) return error(404, 'This sent message is no longer available.');
     return ok({ id, body: deleting ? '' : replacement, edited: 1 });
   }
 
-  async function messagePhoto(account, id) {
+  async function messagePhoto(account, id, group) {
+    if (group) {
+      const row = await db.prepare(`SELECT photo FROM group_messages m JOIN chat_members c ON c.room=m.recipient
+        WHERE m.id=? AND c.account=? AND m.id>c.cleared`).get(id,account);
+      return row?.photo ? Buffer.from(row.photo,'base64') : undefined;
+    }
     if (!Number.isSafeInteger(id) || id <= 0) return;
     const row = await db.prepare(`
       SELECT m.photo, CASE WHEN m.sender = ? THEN m.recipient ELSE m.sender END AS friend
@@ -446,7 +538,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return ok({ account, photos });
   }
 
-  async function activityGoals(viewer, owner, week) {
+  async function activityGoals(viewer, owner, week, day, today) {
     const start = parseDate(week);
     const end = addDays(start, 6);
     const tracker = visibleTracker(await trackerFor(owner));
@@ -461,13 +553,14 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     }));
     return [...own, ...challenges].map(({ goal, checks, host, reaction }) => {
       const { planned, done, logged } = trackerStats({ goals: [goal], checks: { [goal.id]: checks } }, start, end);
-      return { id: goal.id, host, start: goal.start, title: goal.title, planned, done, logged, kudos: reaction?.kudos ?? 0,
+      const state = day ? resolutionStatus(parseDate(day), goal, checks, today) : undefined;
+      return { id: goal.id, host, start: goal.start, title: goal.title, state, planned, done, logged, kudos: reaction?.kudos ?? 0,
         liked: Boolean(reaction?.liked), earliestKudos: reaction?.earliest_kudos };
     });
   }
 
   const receivedKudosSenders = db.prepare(`
-    SELECT reaction.host, reaction.goal, p.username
+    SELECT reaction.host, reaction.goal, reaction.sender, p.username
     FROM (
       SELECT NULL AS host, goal, sender FROM resolution_kudos WHERE owner = ? AND week = ?
       UNION ALL
@@ -477,12 +570,15 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     ORDER BY p.username
   `);
 
-  async function activity(account, week) {
+  async function activity(account, week, day, today) {
+    if (day && (!resolutionDate(day) || !resolutionDate(today) || dateKey(weekFor(parseDate(day))) !== week)) {
+      return error(400, 'Choose a valid day.');
+    }
     if (!validWeek(week)) return error(400, 'Choose a valid week.');
     const { body } = await list(account);
     const activity = [];
     for (const { id, username } of body.friends) {
-      activity.push({ id, username, goals: await activityGoals(account, id, week) });
+      activity.push({ id, username, goals: await activityGoals(account, id, week, day, today) });
     }
     const own = await activityGoals(account, account, week);
     const received = own.filter(goal => goal.kudos);
@@ -951,6 +1047,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const owner = await inviteOwner(token);
     return ok({
       username: (await profile.get(account))?.username || '',
+      groups: await groupsFor(account),
       friends: rows.filter(row => row.accepted).map(({ id, username }) => ({ id, username })),
       incoming: rows.filter(row => !row.accepted && row.requester !== account).map(({ id, username }) => ({ id, username })),
       outgoing: rows.filter(row => !row.accepted && row.requester === account).map(({ id, username }) => ({ id, username })),
@@ -959,6 +1056,26 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   }
 
   async function update(account, action, data) {
+    if (action === 'create-group') return createGroup(account, data);
+    if (action === 'rename-group' || action === 'delete-group') {
+      const id = data.friend;
+      if (!Number.isSafeInteger(id) || id >= 0 || !await member.get(-id, account)) {
+        return error(404, 'Group unavailable.');
+      }
+      if (action === 'delete-group') {
+        const removed = await db.prepare('DELETE FROM chat_groups WHERE id=? AND creator=?').run(-id, account);
+        if (!removed.changes) return error(403, 'Only the group creator can delete this chat.');
+      } else {
+        const name = typeof data.name === 'string' ? data.name.trim() : '';
+        if (!name || name.length > 60 || containsSlur(name)) return error(400, 'Choose a different group name.');
+        await db.prepare('UPDATE chat_groups SET name=? WHERE id=?').run(name, -id);
+      }
+      return ok({ id });
+    }
+    if (action === 'leave-group' && Number.isSafeInteger(data.friend) && data.friend < 0) {
+      await db.prepare('DELETE FROM chat_members WHERE room=? AND account=?').run(-data.friend,account);
+      return ok({});
+    }
     if (action === 'clear-messages') return clearMessages(account, data);
     if (action === 'ack-medals') return acknowledgeMedals(account, data);
     if (action === 'challenge-medals') return challengeMedals(account, data);

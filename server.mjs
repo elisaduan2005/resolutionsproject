@@ -14,12 +14,8 @@ const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI } = process.
 const onRender = process.env.RENDER === 'true';
 const googleEnabled = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
 const requireHttps = onRender || process.env.COOKIE_SECURE === '1';
-const renderOrigin = onRender && process.env.RENDER_EXTERNAL_URL;
-const defaultGoogleRedirect = renderOrigin
-  ? new URL('/auth/google/callback', renderOrigin).href
-  : 'http://localhost:3000/auth/google/callback';
 const googleRedirect = googleEnabled
-  ? oauthRedirect(GOOGLE_REDIRECT_URI || defaultGoogleRedirect, requireHttps).href
+  ? oauthRedirect(GOOGLE_REDIRECT_URI || 'http://localhost:3000/auth/google/callback', requireHttps).href
   : '';
 const secure = requireHttps || googleRedirect.startsWith('https:');
 const securityHeaders = browserHeaders(secure);
@@ -56,6 +52,10 @@ if (!(await db.prepare('PRAGMA table_info(google_flows)').all()).some(column => 
   await db.exec('ALTER TABLE google_flows ADD COLUMN session TEXT');
 }
 
+if (!(await db.prepare('PRAGMA table_info(accounts)').all()).some(column => column.name === 'display_name')) {
+  await db.exec("ALTER TABLE accounts ADD COLUMN display_name TEXT NOT NULL DEFAULT ''");
+}
+
 const friends = await createFriends(db, {
   enqueueFriendRequestEmail: (sender, recipient) => notificationEmail.enqueueRequest(sender, recipient),
 });
@@ -64,7 +64,7 @@ const notificationEmail = await createNotificationEmail(db, {
   from: process.env.RESOLVE_EMAIL_FROM,
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
-const friendActions = new Set(['username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'check-in-photo', 'challenge-medals', 'ack-medals']);
+const friendActions = new Set(['create-group', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'check-in-photo', 'challenge-medals', 'ack-medals']);
 const assets = new Map([['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const accountSession = account => ({ email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
@@ -404,8 +404,8 @@ createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/api/friends/activity') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see your friends’ activity.' });
-      const week = new URL(req.url, 'http://localhost').searchParams.get('week');
-      const { status, body } = await friends.activity(account.id, week);
+      const params = new URL(req.url, 'http://localhost').searchParams;
+      const { status, body } = await friends.activity(account.id, params.get('week'), params.get('day'), params.get('today'));
       return json(res, status, body);
     }
     if (req.method === 'GET' && path === '/api/friends/resolutions') {
@@ -421,7 +421,7 @@ createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/api/friends/unread-messages') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see unread messages.' });
-      const { status, body } = await friends.unread(account.id);
+      const { status, body } = await friends.unread(account.id, new URL(req.url, 'http://localhost').searchParams.get('week'));
       return json(res, status, body);
     }
     if (req.method === 'GET' && path === '/api/friends/check-in-photos') {
@@ -439,7 +439,7 @@ createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/api/friends/message-photo') {
       const id = Number(new URL(req.url, 'http://localhost').searchParams.get('id'));
-      const photo = account && await friends.messagePhoto(account.id, id);
+      const photo = account && await friends.messagePhoto(account.id, id, new URL(req.url, 'http://localhost').searchParams.has('group'));
       if (!photo) return json(res, 404, { error: 'Photo not found.' });
       res.writeHead(200, { ...securityHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
       return res.end(photo);
@@ -450,6 +450,14 @@ createServer(async (req, res) => {
       const before = parameters.has('before') ? Number(parameters.get('before')) : undefined;
       const { status, body } = await friends.messages(account.id, Number(parameters.get('friend')), before);
       return json(res, status, body);
+    }
+    if (req.method === 'GET' && path === '/api/profile') {
+      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to view your profile.' });
+      const profile = await db.prepare('SELECT username FROM friend_profiles WHERE account = ?').get(account.id);
+      return json(res, 200, {
+        displayName: account.display_name, email: account.email, username: profile?.username || '',
+        passwordRequired: Boolean(account.password),
+      });
     }
     if (req.method === 'GET' && path === '/api/session') {
       return json(res, 200, { googleEnabled, ...(account ? accountSession(account) : {}) });
@@ -470,7 +478,7 @@ createServer(async (req, res) => {
       return await calendarEvents(res, account, hash(token), new Date(start).toISOString(), new Date(end).toISOString());
     }
     if (req.method !== 'POST' || (!friendActions.has(friendAction) &&
-        !['/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
+        !['/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/profile', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
       return json(res, 404, { error: 'Page not found.' });
     }
     if (!sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Resolve to make this change.' });
@@ -520,6 +528,48 @@ createServer(async (req, res) => {
     if (path === '/api/logout') {
       if (token) await db.prepare('DELETE FROM sessions WHERE token = ?').run(hash(token));
       return json(res, 200, {}, { 'Set-Cookie': [sessionCookie('', 0), ...(await clearOAuthFlows(req))] });
+    }
+    if (path === '/api/profile') {
+      const signInError = { error: 'Sign in again to update your profile.' };
+      if (!matchesAccount(req, account)) return json(res, 401, signInError);
+      const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+      const displayName = typeof data.displayName === 'string' ? data.displayName.trim() : '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || displayName.length > 60) {
+        return json(res, 400, { error: 'Check your account name and email.' });
+      }
+      if (email !== account.email && account.password) {
+        if (typeof data.password !== 'string' || data.password.length > 128 || !data.password) {
+          return json(res, 400, { error: 'Enter your current password to change your email.' });
+        }
+        if (passwordJobs >= 8) return limited(res, 1);
+        const retry = identities.consume(hash(account.email), 10);
+        if (retry) return limited(res, retry);
+        passwordJobs++;
+        try {
+          const digest = await derivePassword(data.password, account.salt, 64);
+          if (!timingSafeEqual(digest, Buffer.from(account.password, 'hex'))) {
+            return json(res, 403, { error: 'Incorrect password.' });
+          }
+        } finally { passwordJobs--; }
+      }
+      const result = await db.transaction(async () => {
+        if (await activeAccount(hash(token)) !== account.id ||
+            !(await db.prepare('SELECT 1 FROM accounts WHERE id = ? AND email = ?').get(account.id, account.email))) {
+          return { status: 401, body: signInError };
+        }
+        if (await db.prepare('SELECT 1 FROM accounts WHERE email = ? AND id <> ?').get(email, account.id)) {
+          return { status: 409, body: { error: 'That email is already in use.' } };
+        }
+        let username = '';
+        if (data.username || await db.prepare('SELECT 1 FROM friend_profiles WHERE account = ?').get(account.id)) {
+          const updated = await friends.update(account.id, 'username', data);
+          if (updated.status !== 200) return updated;
+          username = updated.body.username;
+        }
+        await db.prepare('UPDATE accounts SET display_name = ?, email = ? WHERE id = ?').run(displayName, email, account.id);
+        return { status: 200, body: { displayName, username, email } };
+      });
+      return json(res, result.status, result.body);
     }
     if (path === '/api/account/delete') {
       const signInError = { error: 'Sign in again to delete this account.' };
