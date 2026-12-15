@@ -11,7 +11,6 @@ export const medals = [
   ['team', 'Team Finish', 'Finish a group challenge where everyone who joined met their target.', '🏆', '#ffbc66'],
   ['host', 'Challenge Host', 'Host a challenge that a friend accepts.', '🎏', '#b59bea'],
   ['three', 'Three Challenges Down', 'Meet your target in three completed challenges.', '👑', '#edbe5f'],
-  ['photo', 'First Photo', 'Add a photo to a completed check-in.', '📷', '#c192e9'],
   ['kudos', 'Good Teammate', 'Give kudos to five different friends.', '💛', '#f5ba7c'],
   ['well-rounded', 'Well Rounded', 'Meet weekly targets in three resolution categories in one week.', '🌈', '#97bce9'],
   ['year', 'Year in Review', 'Meet a weekly target in 12 different weeks of one calendar year.', '📚', '#93cba6'],

@@ -1,31 +1,5 @@
+import { linkHandles } from './profiles.js';
 import { dateKey, weekFor } from './schedule.js';
-
-export async function compressPhoto(file) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15_000_000) {
-    throw new Error('Choose a JPEG, PNG, or WebP photo under 15 MB.');
-  }
-  const image = await createImageBitmap(file);
-  try {
-    const canvas = document.createElement('canvas');
-    const context = canvas.getContext('2d', { alpha: false });
-    for (const maxSide of [1200, 900, 640]) {
-      const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      context.fillStyle = '#fff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const encoded = canvas.toDataURL('image/jpeg', 0.78);
-      const prefix = 'data:image/jpeg;base64,';
-      if (encoded.startsWith(prefix) && encoded.length <= prefix.length + 230_000) {
-        return encoded.slice(prefix.length);
-      }
-    }
-    throw new Error('This photo is too large to send.');
-  } finally {
-    image.close();
-  }
-}
 
 export function createFriendMessages({ api, get, accountHeader, showNotifications }) {
   const tabIcon = get('tab-icon');
@@ -39,12 +13,6 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   const form = get('friend-message-form');
   const draft = get('friend-message-body');
   const flag = get('friend-message-flag');
-  const photoInput = get('friend-message-photo');
-  const photoChoose = get('friend-message-photo-choose');
-  const photoName = get('friend-message-photo-name');
-  const photoRemove = get('friend-message-photo-remove');
-  let attachment;
-  let preparingPhoto;
   const send = form.querySelector('[type="submit"]');
   const editDialog = get('friend-message-edit-dialog');
   const editForm = get('friend-message-edit-form');
@@ -154,24 +122,12 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       item.classList.toggle('own', Boolean(entry.own));
       const time = new Date(entry.sentAt);
       const info = element('small', (entry.own ? 'You' : '@' + (entry.username || friend.username)) + ' · ');
+      if (!entry.own) linkHandles(info);
       const date = element('time', timestamp.format(time));
       date.dateTime = time.toISOString();
       info.append(date);
       if (entry.edited) info.append(' · Edited');
       item.append(info);
-      if (entry.hasPhoto) {
-        const link = element('a', '');
-        link.href = '/api/friends/message-photo?id=' + entry.id + (friend.id < 0 ? '&group=1' : '');
-        link.target = '_blank';
-        link.rel = 'noopener';
-        const photo = element('img', '');
-        photo.className = 'friend-message-photo';
-        photo.src = link.href;
-        photo.alt = 'Open attached photo';
-        photo.loading = 'lazy';
-        link.append(photo);
-        item.append(link);
-      }
       if (entry.body) item.append(element('p', entry.body));
       if (entry.own) {
         const actions = element('div', '');
@@ -284,9 +240,8 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       draftKey = undefined;
       draft.value = drafts.get(friend?.id) || '';
       drafts.delete(friend?.id);
-      resetPhoto();
       flagDraft();
-      photoRemove.disabled = photoChoose.disabled = editSave.disabled = send.disabled = earlier.disabled = false;
+      editSave.disabled = send.disabled = earlier.disabled = false;
       clear.disabled = false;
       draw();
       status.textContent = friend ? 'Loading messages…' : '';
@@ -300,72 +255,29 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   draft.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    if (!event.repeat && (draft.value.trim() || attachment) && !send.disabled) form.requestSubmit(send);
+    if (!event.repeat && draft.value.trim() && !send.disabled) form.requestSubmit(send);
   });
   draft.oninput = () => {
     draftKey = undefined;
     flagDraft();
   };
-  function resetPhoto() {
-    preparingPhoto = undefined;
-    attachment = undefined;
-    photoInput.value = '';
-    photoName.textContent = '';
-    photoRemove.hidden = true;
-    draftKey = undefined;
-  }
-
-
-  photoChoose.onclick = () => photoInput.click();
-  photoRemove.onclick = () => {
-    if (sending) return;
-    resetPhoto();
-    send.disabled = false;
-    photoChoose.focus();
-  };
-  photoInput.onchange = async () => {
-    const file = photoInput.files[0];
-    if (!file || sending) return;
-    resetPhoto();
-    const key = Symbol();
-    preparingPhoto = key;
-    send.disabled = true;
-    photoName.textContent = 'Preparing photo…';
-    try {
-      const photo = await compressPhoto(file);
-      if (preparingPhoto !== key) return;
-      attachment = photo;
-      photoName.textContent = file.name;
-      photoRemove.hidden = false;
-    } catch (error) {
-      if (preparingPhoto === key) {
-        photoName.textContent = error instanceof DOMException ? 'This photo could not be opened.' : error.message;
-      }
-    } finally {
-      if (preparingPhoto === key) {
-        preparingPhoto = undefined;
-        send.disabled = sending;
-      }
-    }
-  };
-
   form.onsubmit = async event => {
     event.preventDefault();
     const body = draft.value.trim();
-    if ((!body && !attachment) || !friend || sending || preparingPhoto) return;
+    if (!body || !friend || sending) return;
     const key = Symbol();
     request = key;
     sending = true;
-    photoChoose.disabled = photoRemove.disabled = send.disabled = earlier.disabled = clear.disabled = true;
+    send.disabled = earlier.disabled = clear.disabled = true;
     status.textContent = '';
     flagDraft();
     draftKey ??= crypto.randomUUID();
     const messageKey = draftKey;
     try {
-      const result = await api('friends/messages', { friend: friend.id, body, photo: attachment, key: messageKey }, accountHeader());
+      const result = await api('friends/messages', { friend: friend.id, body, key: messageKey }, accountHeader());
       if (request !== key) return;
       if (draftKey === messageKey) draft.value = '';
-      resetPhoto();
+      draftKey = undefined;
       receive(result);
     } catch (error) {
       if (request !== key) return;
@@ -379,7 +291,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       if (request === key) {
         request = undefined;
         sending = false;
-        photoChoose.disabled = photoRemove.disabled = send.disabled = earlier.disabled = clear.disabled = false;
+        send.disabled = earlier.disabled = clear.disabled = false;
       }
     }
   };
@@ -408,7 +320,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
         request = undefined;
         sending = false;
         editSave.disabled = earlier.disabled = clear.disabled = false;
-        send.disabled = Boolean(preparingPhoto);
+        send.disabled = false;
         if (!entries.length) void refresh();
       }
     }
@@ -449,7 +361,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
         request = undefined;
         sending = false;
         earlier.disabled = clear.disabled = false;
-        send.disabled = Boolean(preparingPhoto);
+        send.disabled = false;
       }
     }
   };

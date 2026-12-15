@@ -64,8 +64,8 @@ const notificationEmail = await createNotificationEmail(db, {
   from: process.env.RESOLVE_EMAIL_FROM,
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
-const friendActions = new Set(['create-group', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'check-in-photo', 'challenge-medals', 'ack-medals']);
-const assets = new Map([['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+const friendActions = new Set(['follow', 'avatar', 'create-group', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
+const assets = new Map([['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const accountSession = account => ({ email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -396,6 +396,22 @@ createServer(async (req, res) => {
     }
     const account = token && await db.prepare('SELECT accounts.* FROM sessions JOIN accounts ON accounts.id = sessions.account WHERE token = ? AND expires > ?').get(hash(token), Date.now());
     const friendAction = path.startsWith('/api/friends/') ? path.slice('/api/friends/'.length) : '';
+    if (req.method === 'GET' && path === '/api/friends/member') {
+      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see profiles.' });
+      const params = new URL(req.url, 'http://localhost').searchParams;
+      const result = await friends.memberProfile(account.id, params.get('username'), params.get('today'));
+      return json(res, result.status, result.body);
+    }
+    if (req.method === 'GET' && path === '/api/friends/avatar') {
+      if (!account) return json(res, 401, { error: 'Sign in to see profiles.' });
+      const handle = new URL(req.url, 'http://localhost').searchParams.get('username');
+      const row = handle
+        ? await db.prepare('SELECT avatar FROM memberships JOIN friend_profiles USING(account) WHERE username=?').get(handle)
+        : await db.prepare('SELECT avatar FROM memberships WHERE account=?').get(account.id);
+      if (!row?.avatar) return json(res, 404, { error: 'Picture unavailable.' });
+      res.writeHead(200, { ...securityHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+      return res.end(Buffer.from(row.avatar, 'base64'));
+    }
     if (req.method === 'GET' && path === '/api/friends') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see your friends.' });
       const invite = req.headers['x-resolve-friend-invite'];
@@ -423,26 +439,6 @@ createServer(async (req, res) => {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see unread messages.' });
       const { status, body } = await friends.unread(account.id, new URL(req.url, 'http://localhost').searchParams.get('week'));
       return json(res, status, body);
-    }
-    if (req.method === 'GET' && path === '/api/friends/check-in-photos') {
-      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see check-in photos.' });
-      const week = new URL(req.url, 'http://localhost').searchParams.get('week');
-      const { status, body } = await friends.checkInPhotos(account.id, week);
-      return json(res, status, body);
-    }
-    if (req.method === 'GET' && path === '/api/friends/check-in-photo') {
-      const id = new URL(req.url, 'http://localhost').searchParams.get('id');
-      const photo = account && await friends.checkInPhoto(account.id, id);
-      if (!photo) return json(res, 404, { error: 'Photo not found.' });
-      res.writeHead(200, { ...securityHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
-      return res.end(photo);
-    }
-    if (req.method === 'GET' && path === '/api/friends/message-photo') {
-      const id = Number(new URL(req.url, 'http://localhost').searchParams.get('id'));
-      const photo = account && await friends.messagePhoto(account.id, id, new URL(req.url, 'http://localhost').searchParams.has('group'));
-      if (!photo) return json(res, 404, { error: 'Photo not found.' });
-      res.writeHead(200, { ...securityHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
-      return res.end(photo);
     }
     if (req.method === 'GET' && path === '/api/friends/messages') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see messages.' });
@@ -501,7 +497,7 @@ createServer(async (req, res) => {
         }
         return friends.update(account.id, friendAction, data);
       });
-      if (['new-resolution', 'leave-resolution', 'delete-resolution', 'remove'].includes(friendAction) && status === 200) calendarSync.kick();
+      if (['new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'remove'].includes(friendAction) && status === 200) calendarSync.kick();
       if (friendAction === 'request' && status === 200) void notificationEmail.kick();
       return json(res, status, body);
     }

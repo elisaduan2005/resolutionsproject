@@ -1,9 +1,10 @@
+import { setupProfiles, linkHandles, handleLink } from './profiles.js';
 import { addDays, checkInCount, dateKey, endDate, occurrenceKey, parseDate, resolutionStatus, setCheckInCount, weekFor } from './schedule.js';
 import { createFriendsUI } from './friends.js';
-import { compressPhoto } from './friend-messages.js';
 import { medals as medalCatalog } from './medals.js';
 
 const get = id => document.getElementById(id);
+const showMember = setupProfiles({ get, api, accountHeader, element, pendingSaves: () => saveQueue });
 const goalForm = get('goal-form');
 const accountForm = get('account-form');
 const categories = {
@@ -34,31 +35,7 @@ let thisMonday = weekFor(today);
 const rangeFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 const weekFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-const guestKey = 'resolve-guest-v1';
-
-function sampleTracker() {
-  const samples = [
-    ['Read 20 pages', 'Personal', 'month', 0],
-    ['Go for a long walk', 'Health', 'quarter', 0],
-    ['Call a friend', 'Social', 'month'],
-    ['Review class notes', 'Academic', 'half'],
-    ['Put $25 into savings', 'Monetary', 'year'],
-  ];
-  const goals = samples.map(([title, category, duration], index) => ({
-    id: 'sample-' + index, title, category, duration, start: dateKey(thisMonday),
-  }));
-  const checks = Object.fromEntries(goals.flatMap((goal, index) =>
-    samples[index][3] === undefined ? [] : [[goal.id, { [dateKey(thisMonday)]: dateKey(addDays(thisMonday, samples[index][3])) }]]
-  ));
-  return { goals, checks };
-}
-
-function guestTracker() {
-  try { return JSON.parse(localStorage.getItem(guestKey)) || sampleTracker(); }
-  catch { return sampleTracker(); }
-}
-
-let tracker = guestTracker();
+let tracker = { goals: [], checks: {} };
 let email = '';
 let offset = 0;
 let view = 'week';
@@ -80,7 +57,8 @@ let googleEnabled = false;
 let dailyOffset = 0;
 
 let editingId = '';
-let newFriendGoalId = '';
+let challengeOwner;
+let newGoalId = '';
 let accountMode = 'login';
 let saveQueue = Promise.resolve();
 let authPending = false;
@@ -103,11 +81,7 @@ async function api(path, data, headers = {}) {
 }
 
 function save() {
-  if (!email) {
-    try { localStorage.setItem(guestKey, JSON.stringify(tracker)); get('status').textContent = ''; }
-    catch { get('status').textContent = 'Browser storage is unavailable.'; }
-    return;
-  }
+  if (!email) return;
   const snapshot = structuredClone(tracker);
   const account = accountHeader();
   saveQueue = saveQueue.then(async () => {
@@ -326,7 +300,6 @@ setInterval(refreshDate, 30_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDate(); });
 
 function render() {
-  queueMicrotask(updateVisibleCheckInPhotos);
   const daily = plannerTab === 'check-in';
   const other = plannerTab === 'other-views';
   const day = addDays(today, dailyOffset);
@@ -358,10 +331,9 @@ function render() {
     tab.tabIndex = selected ? 0 : -1;
   });
   showCalendarWeek(plannerTab === 'calendar' ? monday : null);
-  friendsUI.show(daily ? 'friend-resolutions' : friendsView ? 'chat' : '', email);
+  friendsUI.show(daily ? 'check-in' : friendsView ? 'chat' : '', email);
   if (daily) {
     renderResolutionInvitations();
-    if (challengeDialog.open) renderChallenges();
   }
   showActivity(activityView);
   get('planner-heading').textContent = weekly ? 'Daily check-in' : viewNames[view] + ' overview';
@@ -387,7 +359,6 @@ function render() {
 
   {
     const progress = daySummary(day, goals);
-    get('week-label').append(statusMark(progress.state));
     const { planned, done: completed } = progress;
     const percentage = planned ? Math.round(100 * completed / planned) : 0;
     get('percent').textContent = percentage + '%';
@@ -422,7 +393,12 @@ function render() {
     cell.setAttribute('role', 'cell');
     cell.colSpan = days.length + 1;
     cell.className = 'empty';
-    cell.textContent = 'No resolutions in this view.';
+    if (!tracker.goals.length && !weeklyShares.received.length && email) {
+      const tour = element('button', 'button outline', 'Take a quick tour');
+      tour.type = 'button';
+      tour.dataset.tour = '';
+      cell.append(element('p', '', 'Ready for your first resolution?'), tour);
+    } else cell.textContent = 'No resolutions in this view.';
   }
   for (const goal of goals) {
     const row = body.insertRow();
@@ -438,14 +414,8 @@ function render() {
     const joined = joinedChallenge(goal);
     const shares = joined ? [] : weeklyShares.outgoing.filter(item => item.goal === goal.id);
     const shared = joined || goal.challenge || shares.length;
-    title.setAttribute('aria-label', (shared ? 'Challenge details for ' : 'Edit ') + goal.title);
-    title.onclick = () => {
-      if (!shared) return openGoal(goal);
-      selectedChallenge = { id: goal.id, owner: joined?.owner };
-      get('challenge-status').textContent = '';
-      renderChallenges();
-      challengeDialog.showModal();
-    };
+    title.setAttribute('aria-label', (joined ? 'View challenge ' : 'Edit ') + goal.title);
+    title.onclick = () => openGoal(goal);
     const tag = element('span', 'tag', goal.category);
     const summary = element('div', 'resolution-summary');
     const details = element('div', 'resolution-details');
@@ -460,14 +430,18 @@ function render() {
       const labels = [];
       if (members.length) labels.push('Shared with ' + names(members));
       if (pending.length) labels.push('Invited ' + names(pending));
-      const link = element('button', 'shared-members', labels.join(' · ') || 'Challenge details');
-      link.type = 'button';
-      link.onclick = title.onclick;
+      const link = linkHandles(element('div', 'shared-members', labels.join(' · ')));
+      if (!labels.length) {
+        const more = element('button', 'shared-members', 'Edit challenge');
+        more.type = 'button';
+        more.onclick = title.onclick;
+        link.append(more);
+      }
       details.append(link);
     }
     summary.append(icon(goal.category), details);
     const end = endDate(goal);
-    const countdown = resolutionCountdown(end, 'Resolution');
+    const countdown = resolutionCountdown(end);
     if (countdown) {
       countdown.classList.toggle('ended', end < todayKey);
       summary.append(countdown);
@@ -505,217 +479,10 @@ function render() {
       const target = element('label', 'check-in-target');
       target.append(checkbox);
       cell.append(target);
-      if (email && checkbox.checked) {
-        const photo = checkInPhotoControl(goal, days[index], mondayKey, joined?.owner);
-        photo.classList.add('daily-camera');
-        photo.title = 'Check-in photo';
-        photo.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>';
-        summary.append(photo);
-      }
     });
   }
 }
 
-const checkInPhotoWeeks = new Map();
-let selectedCheckInPhoto;
-let savingCheckInPhoto = false;
-
-function checkInPhotoControl(goal, date, week, owner) {
-  const button = element('button', 'button outline check-in-photo-button', '+');
-  button.type = 'button';
-  const description = goal.title + ', ' + weekFormat.format(date);
-  button.setAttribute('aria-label', 'Add photo for ' + description);
-  const day = dateKey(date);
-  Object.assign(button.dataset, { photoWeek: week, photoGoal: goal.id, photoDay: day, photoOwner: owner ?? '', photoDescription: description });
-  button.onclick = () => {
-    const dialog = get('check-in-photo-dialog');
-    if (!dialog || dialog.open || savingCheckInPhoto) return;
-    selectedCheckInPhoto = { owner, goal: goal.id, day };
-    get('check-in-photo-form').reset();
-    get('check-in-photo-heading').textContent = description;
-    syncCheckInPhotoDialog(checkInPhotoWeeks.get(week)?.result);
-    get('check-in-photo-status').textContent = '';
-    dialog.showModal();
-    void updateVisibleCheckInPhotos();
-  };
-  return button;
-}
-
-function syncCheckInPhotoDialog(result) {
-  const { owner, goal, day } = selectedCheckInPhoto;
-  const existing = result?.photos.find(photo => photo.author === result.account &&
-    photo.owner === (owner ?? result.account) && photo.goal === goal && photo.day === day);
-  get('check-in-photo-preview').replaceChildren(...(existing ? [checkInPhotoLink(existing, false)] : []));
-  get('check-in-photo-remove').hidden = !existing;
-}
-
-function checkInPhotoGallery(goal, week, owner, author) {
-  const gallery = element('div', 'check-in-photo-gallery');
-  gallery.hidden = true;
-  Object.assign(gallery.dataset, { photoWeek: week, photoGoal: goal, photoOwner: owner ?? '', photoAuthor: author ?? '' });
-  return gallery;
-}
-
-function checkInPhotoLink(photo, thumbnail = true) {
-  const day = weekFormat.format(parseDate(photo.day));
-  const description = photo.username ? '@' + photo.username + ' · ' + day : day;
-  const link = element('a', 'check-in-photo-link');
-  link.href = '/api/friends/check-in-photo?id=' + encodeURIComponent(photo.id);
-  link.target = '_blank';
-  link.rel = 'noopener';
-  if (thumbnail) {
-    const image = element('img');
-    image.src = link.href;
-    image.alt = 'Check-in photo, ' + description;
-    image.loading = 'lazy';
-    link.append(image, element('span', '', description));
-  } else link.textContent = 'View photo';
-  return link;
-}
-
-function drawCheckInPhotos(node, result) {
-  const { photoGoal, photoOwner, photoAuthor, photoDay } = node.dataset;
-  const owner = photoOwner ? Number(photoOwner) : result.account;
-  const photos = result.photos.filter(photo => photo.owner === owner && photo.goal === photoGoal &&
-    (!node.dataset.activityDate || photo.day === node.dataset.activityDate));
-  if (photoDay) {
-    const existing = photos.some(photo => photo.author === result.account && photo.day === photoDay);
-    if (node.classList.contains('daily-camera')) {
-      node.classList.toggle('has-photo', existing);
-      node.title = existing ? 'Manage photo' : 'Add photo';
-    } else node.textContent = existing ? 'Photo' : '+';
-    const description = node.dataset.photoDescription;
-    node.setAttribute('aria-label', (existing ? 'Manage photo for ' : 'Add photo for ') + description);
-    return;
-  }
-  const visible = photoAuthor ? photos.filter(photo => photo.author === Number(photoAuthor)) : photos;
-  const ids = visible.map(photo => photo.id).join(',');
-  if (node.dataset.photoIds === ids) return;
-  node.dataset.photoIds = ids;
-  node.replaceChildren(...visible.map(photo => {
-    const tile = element('div', 'check-in-photo-tile');
-    tile.append(checkInPhotoLink(photo));
-    if (!photoAuthor && photo.author === result.account) {
-      const remove = element('button', 'button outline check-in-photo-delete', 'Delete photo');
-      remove.type = 'button';
-      remove.setAttribute('aria-label', 'Delete photo for ' + weekFormat.format(parseDate(photo.day)));
-      remove.onclick = async () => {
-        if (!email || !confirm('Delete this photo? Your check-in will stay checked.')) return;
-        const account = email;
-        const status = get('challenge-status');
-        remove.disabled = true;
-        try {
-          await writeCheckInPhoto(photo, null, accountHeader());
-          if (email === account) {
-            tile.remove();
-            node.hidden = !node.childElementCount;
-            status.textContent = 'Photo deleted.';
-          }
-        } catch (error) {
-          if (email === account) status.textContent = error.message;
-        } finally {
-          remove.disabled = false;
-        }
-      };
-      tile.append(remove);
-    }
-    return tile;
-  }));
-  node.hidden = !visible.length;
-}
-
-async function updateVisibleCheckInPhotos(force = false) {
-  if (!email || document.hidden || !['check-in', 'other-views', 'activity'].includes(plannerTab)) return;
-  const panel = get(plannerTab);
-  const nodes = [...panel.querySelectorAll('[data-photo-week]')];
-  const weeks = new Set(nodes.map(node => node.dataset.photoWeek));
-  const headers = accountHeader();
-  await Promise.all([...weeks].map(async week => {
-    let entry = checkInPhotoWeeks.get(week);
-    if (!entry) {
-      entry = {};
-      checkInPhotoWeeks.set(week, entry);
-    }
-    if (entry.result) {
-      for (const node of nodes) if (node.dataset.photoWeek === week) drawCheckInPhotos(node, entry.result);
-    }
-    if (entry.request) return;
-    if (!force && Date.now() - (entry.fetchedAt ?? 0) < 30_000) return;
-    entry.request = api('friends/check-in-photos?' + new URLSearchParams({ week }), undefined, headers);
-    try {
-      const result = await entry.request;
-      if (checkInPhotoWeeks.get(week) !== entry) return;
-      entry.result = result;
-      if (!savingCheckInPhoto && get('check-in-photo-dialog')?.open && selectedCheckInPhoto?.day &&
-          week === dateKey(weekFor(parseDate(selectedCheckInPhoto.day)))) {
-        syncCheckInPhotoDialog(result);
-      }
-      for (const node of panel.querySelectorAll('[data-photo-week]')) {
-        if (node.dataset.photoWeek === week) drawCheckInPhotos(node, result);
-      }
-    } catch {
-      // A photo request cannot interrupt the check-in or activity screen.
-    } finally {
-      entry.request = undefined;
-      entry.fetchedAt = Date.now();
-    }
-  }));
-}
-
-async function writeCheckInPhoto({ owner, goal, day }, photo, headers) {
-  await api('friends/check-in-photo', { owner, goal, day, photo }, headers);
-  if (photo) scheduleMedalRefresh();
-  checkInPhotoWeeks.delete(dateKey(weekFor(parseDate(day))));
-  void updateVisibleCheckInPhotos(true);
-}
-
-async function saveCheckInPhoto(remove) {
-  if (!email || savingCheckInPhoto || !selectedCheckInPhoto) return;
-  const dialog = get('check-in-photo-dialog');
-  const fileInput = get('check-in-photo-file');
-  const file = fileInput.files[0];
-  const status = get('check-in-photo-status');
-  if (!remove && !file) {
-    status.textContent = 'Choose a photo.';
-    fileInput.focus();
-    return;
-  }
-  const account = email;
-  const headers = accountHeader();
-  const selection = selectedCheckInPhoto;
-  const controls = [fileInput, get('check-in-photo-save'), get('check-in-photo-remove')];
-  savingCheckInPhoto = true;
-  for (const control of controls) control.disabled = true;
-  status.textContent = remove ? 'Removing photo…' : 'Saving photo…';
-  try {
-    const photo = remove ? null : await compressPhoto(file);
-    if (!remove) await saveQueue;
-    if (email !== account) return;
-    await writeCheckInPhoto(selection, photo, headers);
-    if (email !== account) return;
-    if (remove) {
-      syncCheckInPhotoDialog();
-      status.textContent = 'Photo removed. Your check-in is still checked.';
-    } else dialog.close();
-  } catch (error) {
-    status.textContent = error instanceof DOMException ? 'This photo could not be opened.' : error.message;
-  } finally {
-    savingCheckInPhoto = false;
-    for (const control of controls) control.disabled = false;
-  }
-}
-
-get('check-in-photo-form')?.addEventListener('submit', event => {
-  event.preventDefault();
-  if (event.submitter?.value === 'cancel') {
-    if (!savingCheckInPhoto) get('check-in-photo-dialog').close();
-  } else void saveCheckInPhoto(false);
-});
-get('check-in-photo-remove')?.addEventListener('click', () => void saveCheckInPhoto(true));
-get('check-in-photo-dialog')?.addEventListener('cancel', event => {
-  if (savingCheckInPhoto) event.preventDefault();
-});
-setInterval(updateVisibleCheckInPhotos, 30_000);
 
 function visibilityToggle(goal) {
   const visibility = element('input');
@@ -732,48 +499,32 @@ function visibilityToggle(goal) {
   return label;
 }
 
-function countdownText(end, label, today) {
+function countdownText(end, today) {
   const days = (Date.parse(end) - Date.parse(today)) / 86_400_000;
-  if (label === 'Resolution') {
-    if (days < 0) return 'Ended';
-    if (!days) return 'Ends today';
-    return days + (days === 1 ? ' day left' : ' days left');
-  }
-  const prefix = label === 'Challenge' ? 'Challenge ' : '';
-  const ends = prefix ? 'ends' : 'Ends';
-  if (days < 0) return prefix ? 'Challenge ended' : 'Ended';
-  if (days === 0) return prefix + ends + ' today!';
-  return prefix + ends + ' in ' + days + (days === 1 ? ' day!' : ' days!');
+  if (days < 0) return 'Ended';
+  if (!days) return 'Ends today';
+  return days + (days === 1 ? ' day left' : ' days left');
 }
 
-function resolutionCountdown(end, label) {
+function resolutionCountdown(end) {
   if (!end || !Number.isFinite(Date.parse(end))) return;
-  const className = label === 'Resolution' ? 'resolution-countdown' : 'challenge-countdown';
-  const node = element('p', className, countdownText(end, label, dateKey(new Date())));
+  const node = element('p', 'resolution-countdown', countdownText(end, dateKey(new Date())));
   node.dataset.countdownEnd = end;
-  node.dataset.countdownLabel = label;
   return node;
 }
 
 function updateResolutionCountdowns() {
   const today = dateKey(new Date());
   for (const node of document.querySelectorAll('[data-countdown-end]')) {
-    node.textContent = countdownText(node.dataset.countdownEnd, node.dataset.countdownLabel, today);
+    node.textContent = countdownText(node.dataset.countdownEnd, today);
   }
 }
 
 setInterval(updateResolutionCountdowns, 60_000);
 document.addEventListener('visibilitychange', updateResolutionCountdowns);
 
-const challengeDialog = get('challenge-details');
-let selectedChallenge;
-challengeDialog.onclose = () => {
-  get('challenge-list').replaceChildren();
-  if (plannerTab === 'check-in') render();
-};
-
 function saveJoinedCheck(input, owner, goal, day) {
-  const status = challengeDialog.open ? get('challenge-status') : get('status');
+  const status = get('status');
   if (weeklyShareAnswering && !queuedChallengeChecks) {
     input.checked = !input.checked;
     status.textContent = 'Wait for the current challenge update to finish.';
@@ -823,86 +574,49 @@ function sharedChallenges() {
   return [
     ...tracker.goals.filter(goal => goal?.challenge || own.has(goal?.id)).map(goal => ({
       goal, checks: tracker.checks[goal.id],
-      detail: own.get(goal.id)?.map(share => '@' + share.username + (share.accepted ? '' : ' (invited)')).join(', ') || 'No participants yet.',
       peers: own.get(goal.id)?.filter(share => share.accepted) || [],
       pending: own.get(goal.id)?.filter(share => !share.accepted) || [],
     })),
     ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks, peers = [], groupSize }) => ({
-      goal, owner, checks, detail: 'Hosted by @' + username, peers: [{ username, checks: hostChecks }, ...peers], pending: [], groupSize,
+      goal, owner, checks, peers: [{ username, checks: hostChecks }, ...peers], pending: [], groupSize,
     })),
   ];
 }
 
-function renderChallenges() {
-  if (!email) return challengeDialog.close();
-  get('challenge-check-ins').hidden = false;
-  const date = addDays(today, dailyOffset);
-  const day = dateKey(date);
-  const week = dateKey(weekFor(date));
-  const challenges = sharedChallenges();
-  const cards = challenges.filter(({ goal, owner }) =>
-    goal.id === selectedChallenge.id && owner === selectedChallenge.owner
-  ).map(({ goal, owner, checks, detail, peers }) => {
-    const card = element('article', 'challenge-card');
-    const header = element('div', 'friend-resolutions-header');
-    const name = element('h4', '', goal.title);
-    const actions = element('div', 'friend-buttons');
-    if (owner === undefined) {
-      const edit = element('button', 'button outline', 'Edit');
-      edit.type = 'button';
-      edit.onclick = () => openGoal(goal);
-      const remove = element('button', 'button outline delete-challenge', 'Delete challenge');
-      remove.type = 'button';
-      remove.onclick = async () => {
-        if (!confirm('Delete “' + goal.title + '” and your check-ins? Invitations will be canceled. Participants keep personal copies.')) return;
-        remove.disabled = true;
-        try {
-          await leaveSharedResolution(goal.id, undefined, false);
-          get('status').textContent = 'Challenge deleted.';
-        } catch (error) { get('challenge-status').textContent = error.message; }
-        finally { remove.disabled = false; }
-      };
-      actions.append(edit, remove);
-    }
-    const leave = element('button', 'button outline', 'Leave challenge');
-    leave.type = 'button';
-    leave.setAttribute('aria-label', 'Leave ' + goal.title);
-    leave.onclick = async () => {
-      if (!confirm('Leave “' + goal.title + '”?')) return;
-      const keep = await chooseResolutionCopy();
-      if (keep === undefined) return;
-      leave.disabled = true;
-      try { await leaveSharedResolution(goal.id, owner, keep); }
-      catch (error) { get('challenge-status').textContent = error.message; }
-      finally { leave.disabled = false; }
-    };
-    actions.append(leave);
-    header.append(name, actions);
-    card.append(header, element('p', '', detail));
-    const countdown = resolutionCountdown(endDate(goal), 'Challenge');
-    if (countdown) card.append(countdown);
-    if (peers.length && checkInCount(checks, day, week) && !earnedMedalIds.has('group-check')) {
-      const meeting = element('button', 'button outline group-meeting-button', 'Group meeting');
-      meeting.type = 'button';
-      meeting.onclick = async () => {
-        meeting.disabled = true;
-        try {
-          await saveQueue;
-          await refreshChallengeMedals({ meeting: { owner, goal: goal.id, day } });
-          meeting.hidden = earnedMedalIds.has('group-check');
-        } catch (error) { get('challenge-status').textContent = error.message; }
-        finally { meeting.disabled = false; }
-      };
-      card.append(meeting);
-    }
-    card.append(checkInPhotoGallery(goal.id, week, owner));
-    queueMicrotask(updateVisibleCheckInPhotos);
-    return card;
-  });
-  if (!cards.length) return challengeDialog.close();
-  get('challenge-list').replaceChildren(...cards);
-}
+function setupChallengeControls(goal, joined) {
+  const members = get('goal-members');
+  const choices = get('goal-friend-choices');
+  const meeting = get('goal-meeting');
+  const readOnly = Boolean(joined);
+  challengeOwner = joined?.owner;
+  get('goal-submit').hidden = readOnly;
+  goalForm.classList.toggle('joined-challenge', readOnly);
+  for (const field of goalForm.querySelectorAll('input, .choice-group')) field.disabled = readOnly;
+  members.hidden = !readOnly;
+  if (joined) {
+    inviteRequest = undefined;
+    choices.hidden = choices.disabled = true;
+    const peers = joined.peers?.map(peer => '@' + peer.username) || [];
+    const text = 'Hosted by @' + joined.username + (peers.length ? ' · Also joined by ' + peers.join(', ') : '');
+    members.replaceChildren(linkHandles(element('p', '', text)), element('small', '', 'Only the host can edit this challenge.'));
+  } else {
+    members.replaceChildren();
+    void showInviteChoices();
+  }
 
+  const day = dateKey(addDays(today, dailyOffset));
+  const checks = joined ? joined.checks : tracker.checks[goal?.id];
+  const hasPeers = joined || weeklyShares.outgoing.some(row => row.goal === goal?.id && row.accepted);
+  meeting.hidden = !hasPeers || !checkInCount(checks, day, dateKey(weekFor(parseDate(day)))) || earnedMedalIds.has('group-check');
+  meeting.onclick = async () => {
+    meeting.disabled = true;
+    try {
+      await saveQueue;
+      await refreshChallengeMedals({ meeting: { owner: joined?.owner, goal: goal.id, day } });
+    } catch (error) { get('goal-error').textContent = error.message; }
+    finally { meeting.disabled = false; }
+  };
+}
 
 function renderResolutionInvitations() {
   const section = get('resolution-invitations');
@@ -910,7 +624,7 @@ function renderResolutionInvitations() {
   get('resolution-invite-list').replaceChildren(...weeklyShares.pending.map(invite => {
     const row = element('li');
     const label = element('div');
-    label.append(element('strong', '', invite.title), element('small', '', '@' + invite.username + ' invited you to join.'));
+    label.append(element('strong', '', invite.title), linkHandles(element('small', '', '@' + invite.username + ' invited you to join.')));
     const actions = element('div', 'friend-buttons');
     for (const accept of [true, false]) {
       const button = element('button', accept ? 'button primary' : 'button outline', accept ? 'Join challenge' : 'Decline');
@@ -966,7 +680,7 @@ function applyWeeklyShares(result) {
 }
 
 async function refreshWeeklyShares(force = false) {
-  if (!email || weeklyShareRequest || document.hidden ||
+  if (!email || (weeklyShareRequest && force !== true) || document.hidden ||
       (!force && !['check-in', 'other-views', 'activity'].includes(plannerTab))) return;
   const request = Symbol();
   weeklyShareRequest = request;
@@ -974,7 +688,10 @@ async function refreshWeeklyShares(force = false) {
     const result = await api('friends/weekly-shares', undefined, accountHeader());
     if (weeklyShareRequest !== request || (weeklySharesReady && JSON.stringify(result) === JSON.stringify(weeklyShares))) return;
     applyWeeklyShares(result);
-    if (plannerTab === 'activity') renderGroupProgress(parseDate(selectedActivityDay ?? todayKey));
+    if (plannerTab === 'activity') {
+      activityRequest = undefined;
+      void refreshActivity();
+    }
     if (['check-in', 'other-views', 'activity'].includes(plannerTab)) render();
   } catch (error) {
     if (weeklyShareRequest === request && error.status === 401) {
@@ -999,45 +716,224 @@ for (const name of Object.keys(categories)) {
   label.append(choice, face);
   get('category-choices').append(label);
 }
-function syncEnd() {
-  const custom = goalForm.elements.duration.value === 'custom';
-  get('end-field').hidden = !custom;
-  goalForm.elements.end.required = custom;
-  goalForm.elements.end.min = goalForm.elements.start.value;
+function setupTour() {
+  const tour = get('tour');
+  const steps = [
+    { tab: 'check-in', target: '#add', title: 'Start with one small goal',
+      copy: 'In Check-in, tap + to launch a resolution challenge. Try “Read five pages.” Pick your dates and how often you’ll do it.' },
+    { tab: 'check-in', target: '#goal-friend-choices', title: 'Bring a friend along',
+      copy: 'Choose a name under Invite friends, then tap Save and invite. Going solo? Leave everyone unchecked and tap Save resolution.' },
+    { tab: 'check-in', target: '#grid .check-in-box', title: 'Watch your flower grow',
+      copy: 'Tap the practice circle above. Each check-in helps your flower bloom. Tap again to undo.' },
+    { tab: 'other-views', target: '#view-switch', title: 'See how far you’ve come',
+      copy: 'In Progress, switch between Week, Month and Year. Pick a date to see that day’s tasks, or filter by one resolution.' },
+    { tab: 'activity', target: '#add-friend', title: 'Cheer on your friends',
+      copy: 'Use the person-plus icon to add a friend by username or invite link. In Friends, tap ♡ Kudos beside a shared resolution to cheer them on.' },
+    { tab: 'chat', target: '.chat-tools', title: 'Stay in touch',
+      copy: 'Search Messages for a friend and tap Chat. For a group, tap the people icon, give the group a name and choose at least two friends.' },
+    { page: '#medals', target: '#medal-filter', title: 'Celebrate little wins',
+      copy: 'Your first check-in earns a medal. Open Medals and choose Earned to see your collection, or Locked to find your next challenge.' },
+    { page: '#settings', target: '#themes label:has(input:checked)', title: 'Make Resolve yours',
+      copy: 'Open Settings with the gear icon. Pick a color palette to save it across devices. You can also update your username and account details here.' },
+  ];
+  const art = [...tour.querySelector('.tour-art').children];
+  const journal = document.querySelector('#welcome .journal').cloneNode(true);
+  const flower = document.querySelector('#flower svg').cloneNode(true);
+  // Reuse the original SVG definitions without duplicating document IDs.
+  journal.querySelector('defs').remove();
+  flower.querySelector('defs').remove();
+  get('tour-journal').prepend(journal);
+  tour.querySelector('.tour-practice svg').replaceWith(flower);
+  const dots = steps.map(() => element('i'));
+  get('tour-dots').append(...dots);
+  const check = get('tour-check');
+  const next = get('tour-next');
+  let step = 0;
+  const card = get('tour-card');
+  const highlight = get('tour-highlight');
+  const pointer = get('tour-pointer');
+  const editor = get('goal-dialog');
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  function place() {
+    if (!tour.open) return;
+    const target = document.querySelector(steps[step].target) || get('flower').querySelector('svg');
+    const width = tour.clientWidth;
+    const height = tour.clientHeight;
+    const gap = 25;
+    const pad = 12;
+    const w = card.offsetWidth;
+    if (step === 1) {
+      // Scroll the editor independently so even a long invite list stays in view.
+      editor.scrollTop = 0;
+      if (width < 1110) editor.scrollTop = target.getBoundingClientRect().top - Math.min(100, height * .1);
+    } else {
+      if (step !== 2) window.scrollTo(0, 0);
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      const box = target.getBoundingClientRect();
+      if (Math.max(box.left, width - box.right) < w + gap + pad && box.height < 100 &&
+          height - box.bottom < 535 && box.top < 535) {
+        window.scrollBy(0, Math.max(0, box.top - 48));
+      }
+    }
+    const r = target.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const paired = step === 1 && width >= 1110;
+    const left = !paired && r.left - gap - pad >= w;
+    const side = paired || left || width - r.right - gap - pad >= w;
+    const below = height - r.bottom >= r.top;
+    const available = side ? height - pad * 2 : (below ? height - r.bottom : r.top) - gap - pad;
+    card.classList.toggle('compact', available < 500);
+    card.style.maxHeight = Math.max(100, available) + 'px';
+    const h = card.offsetHeight;
+    // Mirror the editor’s outer margin so the two panels form one centered pair.
+    const x = paired ? width - editor.getBoundingClientRect().left - w : side ? (left ? r.left - gap - w : r.right + gap) : clamp(cx - w / 2, pad, width - w - pad);
+    const y = paired ? (height - h) / 2 : side ? clamp(cy - h / 2, pad, height - h - pad) : below ? r.bottom + gap : r.top - h - gap;
+    const px = side ? (left ? x + w : x) : clamp(cx, x + 32, x + w - 32);
+    const py = side ? clamp(cy, y + 32, y + h - 32) : below ? y : y + h;
+    Object.assign(card.style, { left: x + 'px', top: y + 'px' });
+    Object.assign(pointer.style, { left: px + 'px', top: py + 'px',
+      background: py < y + card.querySelector('.tour-art').offsetHeight - card.scrollTop ? '#ffdfeb' : 'white' });
+    Object.assign(highlight.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px',
+      width: r.width + 12 + 'px', height: r.height + 12 + 'px' });
+  }
+  const observer = new ResizeObserver(place);
+  function hideEditor() {
+    if (!editor.classList.contains('tour-editor')) return;
+    editor.close();
+    editor.scrollTop = 0;
+    editor.classList.remove('tour-editor');
+  }
+  function showTourPage({ tab, page = '' }) {
+    // Preview utility pages without adding each step to browser history.
+    if (tab && plannerTab !== tab) get(tab + '-tab').click();
+    void showPage(page);
+  }
+  function cleanup() {
+    observer.disconnect();
+    window.removeEventListener('resize', place);
+    hideEditor();
+    if (plannerTab !== 'check-in') get('check-in-tab').click();
+    void showPage();
+    window.scrollTo(0, 0);
+  }
+  tour.addEventListener('close', cleanup);
+  window.addEventListener('hashchange', () => { if (tour.open) tour.close(); });
+  function display(index) {
+    step = index;
+    art.forEach((item, i) => { item.hidden = i !== step; });
+    dots.forEach((dot, i) => dot.classList.toggle('active', i === step));
+    get('tour-step').textContent = 'Resolve tour  ·  ' + (step + 1) + ' of ' + steps.length;
+    get('tour-title').textContent = steps[step].title;
+    get('tour-copy').textContent = steps[step].copy;
+    get('tour-back').textContent = step ? '← Back' : 'Skip';
+    next.textContent = step === steps.length - 1 ? 'Finish' : 'Next →';
+    observer.disconnect();
+    hideEditor();
+    showTourPage(steps[step]);
+    if (step === 1) {
+      editor.classList.add('tour-editor');
+      openGoal();
+    }
+    card.scrollTop = 0;
+    place();
+    observer.observe(get('goal-friend-choices'));
+    observer.observe(get('planner-page'));
+    observer.observe(get('utility-layout'));
+    observer.observe(tour);
+    observer.observe(card);
+    next.focus({ preventScroll: true });
+  }
+  check.onclick = () => check.setAttribute('aria-pressed', String(check.getAttribute('aria-pressed') !== 'true'));
+  get('tour-back').onclick = () => step ? display(step - 1) : tour.close();
+  next.onclick = () => {
+    if (step < steps.length - 1) return display(step + 1);
+    tour.close();
+  };
+  document.addEventListener('click', event => {
+    if (!event.target.closest('[data-tour]') || !email) return;
+    check.setAttribute('aria-pressed', 'false');
+    for (const swatch of tour.querySelectorAll('.swatch')) {
+      swatch.classList.toggle('selected', swatch.classList.contains(document.documentElement.dataset.theme));
+    }
+    if (location.hash) history.pushState(null, '', location.pathname + location.search);
+    tour.showModal();
+    window.addEventListener('resize', place);
+    display(0);
+  });
 }
+setupTour();
+
+function syncEnd() {
+  const { start, end, duration } = goalForm.elements;
+  end.min = start.value;
+  if (duration.value !== 'custom' && start.value) {
+    end.value = endDate({ start: start.value, duration: duration.value });
+  }
+}
+goalForm.elements.end.oninput = () => { goalForm.elements.duration.value = 'custom'; };
+
 function syncRepeat() {
   const repeat = goalForm.elements.repeat.value;
   const custom = repeat === 'custom';
   get('weekday-field').hidden = repeat !== 'weekly';
   get('interval-fields').hidden = !custom;
-  goalForm.elements.interval.disabled = !custom;
+  goalForm.elements.interval.disabled = !custom || challengeOwner !== undefined;
 }
 
-get('friend-share-heading').before(get('friend-share-resolutions').querySelector('svg').cloneNode(true));
+let inviteRequest;
+async function showInviteChoices() {
+  const request = inviteRequest = Symbol();
+  const choices = get('goal-friend-choices');
+  choices.hidden = choices.disabled = false;
+  const legend = choices.firstElementChild;
+  choices.replaceChildren(legend, element('small', '', 'Loading friends…'));
+  try {
+    const headers = accountHeader();
+    const [friends, shares] = await Promise.all([
+      friendsUI.friends() ?? api('friends', undefined, headers).then(result => result.friends),
+      editingId ? api('friends/weekly-shares', undefined, headers) : null,
+    ]);
+    if (inviteRequest !== request) return;
+    const invited = new Map(shares?.outgoing.filter(row => row.goal === editingId)
+      .map(row => [row.recipient, row]));
+    choices.replaceChildren(legend);
+    if (!friends.length) choices.append(element('small', '', 'Add friends to invite them to a challenge.'));
+    for (const friend of friends) {
+      const share = invited.get(friend.id);
+      const label = element('label');
+      const checkbox = element('input');
+      checkbox.type = 'checkbox';
+      checkbox.name = 'friend';
+      checkbox.value = friend.id;
+      checkbox.defaultChecked = Boolean(share);
+      checkbox.disabled = Boolean(share?.accepted);
+      label.append(checkbox, element('span', '', '@' + friend.username));
+      if (share) label.append(element('small', '', share.accepted ? 'Joined' : 'Invited'));
+      choices.append(label);
+    }
+  } catch {
+    if (inviteRequest !== request) return;
+    const retry = element('button', 'button outline', 'Retry loading friends');
+    retry.type = 'button';
+    retry.onclick = () => void showInviteChoices();
+    choices.replaceChildren(legend, retry);
+  }
+}
 
-function openGoal(goal, friends = [], selectedFriend) {
+function openGoal(goal) {
   goalForm.reset();
   goalForm.elements.title.setCustomValidity('');
   editingId = goal?.id || '';
-  newFriendGoalId = friends.length ? crypto.randomUUID() : '';
-  const symbol = get(newFriendGoalId ? 'friend-new-resolution' : 'add').querySelector('svg').cloneNode(true);
-  get('goal-form').querySelector('.dialog-heading svg')?.remove();
+  newGoalId = goal ? '' : crypto.randomUUID();
+  const symbol = get('add').querySelector('svg').cloneNode(true);
+  goalForm.querySelector('.dialog-heading svg')?.remove();
   get('goal-heading').before(symbol);
-  get('goal-heading').textContent = goal ? 'Edit resolution' : newFriendGoalId ? 'Launch a challenge' : 'New resolution';
-  get('goal-submit').textContent = newFriendGoalId ? 'Send invitations' : 'Save resolution';
+  const joined = goal && joinedChallenge(goal);
+  get('goal-heading').textContent = joined ? 'Group challenge' : goal ? 'Edit resolution' : 'Launch a resolution challenge';
+  get('goal-submit').textContent = 'Save resolution';
   get('goal-error').textContent = '';
-  const choices = get('goal-friend-choices');
-  choices.hidden = choices.disabled = !newFriendGoalId;
-  choices.replaceChildren(choices.firstElementChild, ...friends.map(friend => {
-    const label = element('label');
-    const checkbox = element('input');
-    checkbox.type = 'checkbox';
-    checkbox.name = 'friend';
-    checkbox.value = friend.id;
-    checkbox.checked = friend.id === selectedFriend;
-    label.append(checkbox, element('span', '', '@' + friend.username));
-    return label;
-  }));
+  setupChallengeControls(goal, joined);
   goalForm.elements.title.value = goal?.title || '';
   goalForm.elements.category.value = goal?.category || 'Personal';
   const defaultStart = plannerTab === 'check-in' ? dateKey(addDays(today, dailyOffset)) : view !== 'week' ? dateKey(selectedMonth) : get('jump-date').value || todayKey;
@@ -1052,13 +948,18 @@ function openGoal(goal, friends = [], selectedFriend) {
   get('delete').hidden = !goal;
   updateGoalRemovalLabel();
   syncEnd();
-  get('goal-dialog').showModal();
+  const editor = get('goal-dialog');
+  if (editor.classList.contains('tour-editor')) editor.show();
+  else editor.showModal();
 }
 get('add').onclick = () => openGoal();
 get('goal-dialog').addEventListener('cancel', event => {
   if (get('goal-submit').disabled) event.preventDefault();
 });
 goalForm.addEventListener('change', event => {
+  if (event.target.name === 'friend') {
+    get('goal-submit').textContent = goalForm.querySelector('[name=friend]:checked:not([checked])') ? 'Save and invite' : 'Save resolution';
+  }
   if (event.target.name === 'duration') syncEnd();
   if (event.target.name === 'repeat') syncRepeat();
 });
@@ -1072,9 +973,12 @@ goalForm.elements.title.oninput = () => goalForm.elements.title.setCustomValidit
 goalForm.onsubmit = async event => {
   event.preventDefault();
   const submit = get('goal-submit');
-  if (submit.disabled) return;
+  if (submit.disabled || challengeOwner !== undefined) return;
   const form = new FormData(goalForm);
-  const recipients = form.getAll('friend').map(Number);
+  const changes = [...goalForm.querySelectorAll('[name=friend]:enabled')]
+    .filter(input => input.checked !== input.defaultChecked);
+  const recipients = changes.filter(input => input.checked).map(input => Number(input.value));
+  const canceled = changes.filter(input => !input.checked).map(input => Number(input.value));
   form.delete('friend');
   const fields = Object.fromEntries(form);
   const title = fields.title.trim();
@@ -1083,36 +987,39 @@ goalForm.onsubmit = async event => {
     goalForm.reportValidity();
     return;
   }
-  const goal = { ...fields, title, id: editingId || newFriendGoalId || crypto.randomUUID(), friendsVisible: true };
+  const goal = { ...fields, title, id: editingId || newGoalId, friendsVisible: true };
   if (goal.duration !== 'custom') delete goal.end;
   if (goal.repeat !== 'weekly') delete goal.weekday;
   if (goal.repeat !== 'custom') {
     delete goal.interval;
     delete goal.unit;
   }
-  if (newFriendGoalId) {
+  if (changes.length) {
+    const privateGoal = tracker.goals.find(item => item.id === editingId)?.friendsVisible === false;
+    if (privateGoal && recipients.length &&
+        !confirm('Inviting friends makes this private resolution and its progress visible to all your friends. Share and invite?')) return;
     const errorStatus = get('goal-error');
-    if (!recipients.length) {
-      errorStatus.textContent = 'Invite at least one friend to join your challenge.';
-      return;
-    }
     const close = goalForm.querySelector('.close');
-    close.disabled = submit.disabled = true;
+    get('delete').disabled = close.disabled = submit.disabled = true;
     errorStatus.textContent = '';
     try {
       const account = email;
       const headers = accountHeader();
       await saveQueue;
-      const result = await api('friends/new-resolution', { goal, recipients }, headers);
+      const result = editingId
+        ? await api('friends/edit-resolution', { goal, recipients, canceled, sharePrivate: privateGoal && recipients.length > 0 }, headers)
+        : await api('friends/new-resolution', { goal, recipients }, headers);
       if (account !== email) return;
       tracker = result.tracker;
+      weeklyShareRequest = undefined;
+      if (result.shares) applyWeeklyShares(result.shares);
       get('goal-dialog').close();
       render();
-      void refreshWeeklyShares();
+      if (!result.shares) void refreshWeeklyShares(true);
     } catch (error) {
       errorStatus.textContent = error.message;
     } finally {
-      close.disabled = submit.disabled = false;
+      get('delete').disabled = close.disabled = submit.disabled = false;
     }
     return;
   }
@@ -1122,10 +1029,13 @@ goalForm.onsubmit = async event => {
   get('goal-dialog').close();
   render();
 };
+function editingChallenge() {
+  return challengeOwner !== undefined || tracker.goals.some(goal => goal?.id === editingId && goal.challenge) ||
+    weeklyShares.outgoing.some(share => share.goal === editingId);
+}
+
 function updateGoalRemovalLabel() {
-  get('delete').textContent = tracker.goals.some(goal => goal?.id === editingId && goal.challenge) ||
-    weeklyShares.outgoing.some(share => share.goal === editingId)
-    ? 'Leave shared resolution' : 'Delete';
+  get('delete').textContent = editingChallenge() ? 'Leave challenge' : 'Delete';
 }
 
 function removeGoalFromTracker(id) {
@@ -1174,9 +1084,12 @@ async function leaveSharedResolution(id, owner, keep) {
 
 get('delete').onclick = async () => {
   const id = editingId;
-  const shared = tracker.goals.some(goal => goal?.id === id && goal.challenge) ||
-    weeklyShares.outgoing.some(share => share.goal === id);
-  if (!confirm(shared ? 'Leave this challenge?' : 'Delete this resolution and its check-ins?')) return;
+  const shared = editingChallenge();
+  const owner = challengeOwner;
+  const leavePrompt = owner === undefined
+    ? 'Leave this challenge? Pending invitations will be canceled and participants will keep personal copies.'
+    : 'Leave this challenge?';
+  if (!confirm(shared ? leavePrompt : 'Delete this resolution and its check-ins?')) return;
   const keep = shared ? await chooseResolutionCopy() : undefined;
   if (shared && keep === undefined) return;
   const account = email;
@@ -1188,7 +1101,7 @@ get('delete').onclick = async () => {
   get('goal-error').textContent = '';
   try {
     if (shared) {
-      await leaveSharedResolution(id, undefined, keep);
+      await leaveSharedResolution(id, owner, keep);
     } else {
       if (account) {
         await saveQueue;
@@ -1293,11 +1206,19 @@ function drawMedalCollection(collection = []) {
   get('medal-progress').value = earnedMedalIds.size;
   filterMedals();
   if (earned.has('group-check')) {
-    for (const button of document.querySelectorAll('.group-meeting-button')) button.hidden = true;
+    get('goal-meeting').hidden = true;
   }
 }
 
 function celebrateMedals(ids) {
+  const editor = get('goal-dialog');
+  if (editor.open) {
+    const account = email;
+    editor.addEventListener('close', () => {
+      if (email === account) celebrateMedals(ids);
+    }, { once: true });
+    return;
+  }
   const dialog = get('medal-celebration');
   const list = get('medal-celebration-list');
   if (!dialog.open) list.replaceChildren();
@@ -1330,7 +1251,7 @@ function refreshChallengeMedals(event = {}) {
     drawMedalCollection(collection);
     get('account-medals-status').textContent = earnedMedalIds.size + ' of ' + medalCatalog.length + ' earned';
     const ids = collection.filter(medal => !medal.celebrated).map(medal => medal.id);
-    if (!ids.length) return;
+    if (!ids.length || get('tour').open) return;
     const { newlyCelebrated } = await api('friends/ack-medals', { ids }, headers);
     if (email === account && newlyCelebrated.length) celebrateMedals(newlyCelebrated);
   });
@@ -1379,6 +1300,8 @@ function openAccount(mode = 'login') {
   setupAccount(mode);
   get('account-dialog').showModal();
 }
+get('welcome-register').onclick = () => openAccount('register');
+get('welcome-login').onclick = () => openAccount();
 get('account').onclick = () => openAccount();
 get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'register' : 'login');
 get('google-signup').querySelector('a').onclick = () => {
@@ -1387,7 +1310,6 @@ get('google-signup').querySelector('a').onclick = () => {
   try { sessionStorage.setItem('resolve-open-friend-tab', link); } catch {}
 };
 function applySession(session) {
-  checkInPhotoWeeks.clear();
   clearTimeout(medalRefreshTimer);
   medalQueue = Promise.resolve();
   drawMedalCollection();
@@ -1396,13 +1318,15 @@ function applySession(session) {
   challengeCheckQueue = Promise.resolve();
   queuedChallengeChecks = 0;
   email = session.email || '';
-  tracker = session.tracker || guestTracker();
+  get('my-profile').hidden = !email;
+  document.body.classList.toggle('welcoming', !email);
+  tracker = session.tracker || { goals: [], checks: {} };
   weeklyShares = emptyWeeklyShares;
   weeklySharesReady = false;
   weeklyShareRequest = undefined;
   weeklyShareAnswering = false;
   get('resolution-invite-status').textContent = '';
-  applyTheme(email ? session.theme : guestTheme);
+  applyTheme(email ? session.theme : 'white');
   resetCalendar();
   offset = 0;
   dailyOffset = 0;
@@ -1442,11 +1366,14 @@ for (const link of utilityLinks) {
 }
 get('friend-login').onclick = () => openAccount();
 
-async function showPage() {
+async function showPage(hash = location.hash) {
   const request = ++profileRequest;
-  const current = utilityLinks.find(link => link.hash === location.hash);
-  const settings = location.hash === '#settings';
-  get('planner-page').hidden = Boolean(current);
+  const current = utilityLinks.find(link => link.hash === hash);
+  const settings = hash === '#settings';
+  const member = email && hash.match(/^#profile(?:\/@([a-z0-9_]{3,24}))?$/i);
+  get('member-page').hidden = !member;
+  showMember(member ? member[1] || '' : null);
+  get('planner-page').hidden = Boolean(current || member);
   document.querySelector('.planner-tabs').hidden = Boolean(current);
   get('utility-layout').hidden = !current;
   for (const link of utilityLinks) {
@@ -1459,15 +1386,15 @@ async function showPage() {
     }
     if (!page.hidden) page.querySelector('h1').focus({ preventScroll: true });
   }
-  document.title = current ? current.title + ' · Resolve' : 'Resolve';
-  if (location.hash === '#medals') openMedals();
-  if (location.hash === '#add-friend') friendsUI.openFriendPage();
+  document.title = member ? (member[1] ? '@' + member[1] : 'My profile') + ' · Resolve' : current ? current.title + ' · Resolve' : 'Resolve';
+  if (hash === '#medals' && !get('tour').open) openMedals();
+  if (hash === '#add-friend') friendsUI.openFriendPage();
   get('settings-login').hidden = Boolean(email);
   get('account').hidden = settings || Boolean(email);
   get('settings-actions').hidden = !email;
   profileForm.hidden = true;
   profileForm.reset();
-  if (!settings) return;
+  if (!settings || get('tour').open) return;
   get('settings-error').textContent = '';
   get('profile-status').textContent = email ? 'Loading profile…' : '';
   if (!email) return;
@@ -1567,7 +1494,6 @@ const friendsUI = createFriendsUI({
   chatFriend: Number(chatLink?.[1]),
   chooseResolutionCopy,
   beforeRemoveFriend: () => saveQueue,
-  openFriendResolution(friends, selected) { openGoal(undefined, friends, selected); },
   openSignIn() {
     if (plannerTab !== 'chat' && plannerTab !== 'check-in') get('chat-tab').click();
     get('account').click();
@@ -1580,8 +1506,8 @@ const notificationTargets = [
   { type: 'requests', button: get('chat-tab'), title: 'New friend request', action: 'View requests' },
 ];
 const notificationTabs = new Map([
-  [get('chat-tab'), 'Chat'],
-  [get('check-in-tab'), 'Daily check-in'],
+  [get('chat-tab'), 'Messages'],
+  [get('check-in-tab'), 'Check-in'],
 ]);
 let notificationAccount = '';
 let seenNotifications = new Set();
@@ -1687,7 +1613,7 @@ function showNotifications(account, result) {
     const toast = element('div', 'friend-notification');
     toast.dataset.notification = event.key;
     const text = element('div');
-    text.append(element('strong', '', event.title), element('p', '', detail));
+    text.append(element('strong', '', event.title), event.groupName ? element('p', '', detail) : linkHandles(element('p', '', detail)));
     const action = element('button', 'friend-notification-action', event.action);
     action.type = 'button';
     action.onclick = () => {
@@ -1709,6 +1635,7 @@ if (friendsUI.hasInvite()) plannerTab = 'check-in';
 const plannerTabs = [...document.querySelectorAll('.planner-tabs [role="tab"]')];
 plannerTabs.forEach((tab, index) => {
   tab.onclick = () => {
+    if (!get('member-page').hidden) location.hash = '';
     plannerTab = tab.getAttribute('aria-controls');
     if (plannerTab === 'calendar' && view !== 'week') {
       offset = weekOffset(dateKey(selectedMonth) === dateKey(monthStart(today)) ? today : selectedMonth);
@@ -1743,6 +1670,7 @@ function showActivity(visible) {
   activityRequest = renderedActivity = displayedDay = undefined;
   selectedActivityDay = earliestActivityDay = undefined;
   kudosWrites = new Set();
+  get('leaderboard').hidden = true;
   get('activity-list').replaceChildren();
   get('group-progress').hidden = true;
   get('group-rings').replaceChildren();
@@ -1808,20 +1736,52 @@ function receivedKudos(goal) {
   summary.setAttribute('aria-label', 'People who gave kudos for ' + goal.title);
   const names = goal.kudosSenders.map(username => '@' + username).join(', ');
   summary.title = names;
-  details.append(summary, element('p', 'received-kudos-names', names));
+  details.append(summary, linkHandles(element('p', 'received-kudos-names', names)));
   return details;
 }
 
+function friendDay(goals) {
+  const due = goals.filter(goal => goal.state !== 'off');
+  return { due, planned: due.length, done: due.filter(goal => goal.state === 'done').length };
+}
+
+function renderLeaderboard(activity, own, date) {
+  const entries = [{ ...own, self: true }, ...activity.map(({ username, goals }) =>
+    ({ username, ...friendDay(goals) }))];
+  const score = entry => entry.planned ? entry.done / entry.planned : -1;
+  entries.sort((a, b) => score(b) - score(a));
+  let rank = 0;
+  const rows = entries.map((entry, index) => {
+    const { username, self, done, planned } = entry;
+    if (!index || score(entry) !== score(entries[index - 1])) rank = index + 1;
+    const row = element('li', self ? 'leader-self' : '');
+    const place = element('span', 'leader-rank', planned ? String(rank) : '–');
+    if (planned) place.dataset.rank = rank;
+    const details = element('div', 'leader-details');
+    const name = self ? element('button', 'handle-link', 'You') : handleLink(username);
+    if (self) {
+      name.type = 'button';
+      name.dataset.profile = '';
+    }
+    details.append(name, element('small', '', planned ? done + ' of ' + planned + ' complete' : 'Nothing due'));
+    const percent = element('strong', 'leader-score', planned ? Math.round(100 * score(entry)) + '%' : '');
+    if (planned && done === planned) percent.classList.add('complete');
+    row.append(place, details, percent);
+    return row;
+  });
+  get('leader-date').textContent = dateKey(date) === todayKey ? 'Today' : rangeFormat.format(date);
+  get('leader-list').replaceChildren(...rows);
+  get('leaderboard').hidden = false;
+}
+
 function activitySections(activity, received, week, day) {
-  queueMicrotask(updateVisibleCheckInPhotos);
   const sections = activity.map(({ id, username, goals }) => {
-    const due = goals.filter(goal => goal.state !== 'off');
-    const done = due.filter(goal => goal.state === 'done').length;
+    const { due, done } = friendDay(goals);
     const section = element('section', 'activity-card');
     const header = element('div', 'friend-progress');
     const heading = element('div');
     const count = due.length ? done + ' of ' + due.length + ' complete' : goals.length ? 'Nothing due this day' : 'No shared resolutions';
-    heading.append(element('h3', '', '@' + username), element('p', '', count));
+    heading.append(linkHandles(element('h3', '', '@' + username)), element('p', '', count));
     const chat = element('button', 'activity-chat');
     chat.type = 'button';
     chat.title = 'Chat with @' + username;
@@ -1835,11 +1795,9 @@ function activitySections(activity, received, week, day) {
     list.setAttribute('aria-label', '@' + username + '’s resolutions');
     for (const goal of [...due, ...goals.filter(goal => goal.state === 'off')]) {
       const row = element('li', 'activity-resolution');
-      const gallery = checkInPhotoGallery(goal.id, week, goal.host ?? id, id);
-      gallery.dataset.activityDate = day;
       const title = element('strong', '', goal.title);
       if (goal.state === 'off') title.append(element('small', 'activity-off', 'Not scheduled for this day'));
-      row.append(statusMark(goal.state), title, kudosButton(id, goal, week), gallery);
+      row.append(statusMark(goal.state), title, kudosButton(id, goal, week));
       list.append(row);
     }
     section.append(list);
@@ -1888,8 +1846,8 @@ function renderGroupProgress(date) {
       return item;
     };
     const names = list => list.map(person => '@' + person.username).join(', ');
-    if (peers.length) copy.append(element('small', '', 'You, ' + names(peers)));
-    if (pending.length) copy.append(element('small', '', 'Invited ' + names(pending)));
+    if (peers.length) copy.append(linkHandles(element('small', '', 'You, ' + names(peers))));
+    if (pending.length) copy.append(linkHandles(element('small', '', 'Invited ' + names(pending))));
     card.append(copy, metric('You', Number(states[0] === 'done'), Number(states[0] !== 'off')),
       metric('Group', done, total));
     return card;
@@ -1904,12 +1862,16 @@ async function refreshActivity() {
   const date = parseDate(day);
   const week = dateKey(weekFor(date));
   renderGroupProgress(date);
-  const own = daySummary(date, dailyGoals(date));
+  const goals = dailyGoals(date);
+  const own = daySummary(date, goals);
+  const visible = daySummary(date, goals.filter(goal => goal.friendsVisible !== false));
   const summary = element('div');
-  summary.append(element('strong', '', 'Your progress'), element('p', '', own.planned ? own.done + ' of ' + own.planned + ' complete' : 'Nothing due'));
+  const label = own.planned === visible.planned ? 'Your progress' : 'All your goals';
+  summary.append(element('strong', '', label), element('p', '', own.planned ? own.done + ' of ' + own.planned + ' complete' : 'Nothing due'));
   get('my-daily-ring').replaceChildren(progressRing(own.done, own.planned), summary);
   get('activity-current').disabled = get('activity-next').disabled = day >= todayKey;
   if (displayedDay !== day) {
+    get('leaderboard').hidden = true;
     get('activity-list').replaceChildren();
     get('activity-date').textContent = longWeekday.format(date) + ', ' + weekFormat.format(date);
     get('activity-status').textContent = 'Loading activity…';
@@ -1924,14 +1886,16 @@ async function refreshActivity() {
     if (activityRequest !== request || (selectedActivityDay ?? todayKey) !== day) return;
     earliestActivityDay = earliest;
     get('activity-previous').disabled = day <= earliest;
-    const snapshot = JSON.stringify([day, activity, received]);
+    const snapshot = JSON.stringify([day, activity, received, visible.done, visible.planned]);
     if (snapshot === renderedActivity) return;
     renderedActivity = snapshot;
+    renderLeaderboard(activity, visible, date);
     get('activity-status').textContent = activity.length ? '' : 'No friends yet. Use Add friend to get started.';
     get('activity-list').replaceChildren(...activitySections(activity, received, week, day));
   } catch (error) {
     if (activityRequest !== request) return;
     renderedActivity = undefined;
+    get('leaderboard').hidden = true;
     get('activity-list').replaceChildren();
     get('activity-status').textContent = error.message;
   } finally {
@@ -2191,12 +2155,6 @@ setInterval(() => { if (syncState?.pending) refreshSync(); }, 5_000);
 document.addEventListener('visibilitychange', refreshSync);
 
 const themeOptions = [...get('themes').querySelectorAll('input')];
-const themeKey = 'resolve-theme';
-let guestTheme = document.documentElement.dataset.theme;
-try {
-  const savedTheme = localStorage.getItem(themeKey);
-  if (themeOptions.some(option => option.value === savedTheme)) guestTheme = savedTheme;
-} catch {}
 function applyTheme(theme) {
   const option = themeOptions.find(option => option.value === theme) || themeOptions[0];
   option.checked = true;
@@ -2209,11 +2167,7 @@ themePicker.onchange = event => {
   const theme = event.target.value;
   const previousTheme = document.documentElement.dataset.theme;
   applyTheme(theme);
-  if (!email) {
-    guestTheme = theme;
-    try { localStorage.setItem(themeKey, theme); } catch {}
-    return;
-  }
+  if (!email) return;
   const accountEmail = email;
   themePicker.disabled = true;
   saveQueue = saveQueue.then(async () => {
@@ -2229,7 +2183,7 @@ themePicker.onchange = event => {
   });
 };
 
-applyTheme(guestTheme);
+applyTheme('white');
 render();
 themePicker.disabled = true;
 get('account').disabled = true;
@@ -2237,12 +2191,13 @@ get('account').disabled = true;
 api('session').then(session => {
   googleEnabled = Boolean(session.googleEnabled);
   if (session.email) applySession(session);
-  else { applyTheme(guestTheme); void showPage(); }
+  else { applyTheme('white'); void showPage(); }
 })
-  .catch(error => { applyTheme(guestTheme); get('status').textContent = error.message; })
+  .catch(error => { applyTheme('white'); get('status').textContent = error.message; })
   .finally(() => {
     themePicker.disabled = false;
     get('account').disabled = false;
+    for (const button of get('welcome').querySelectorAll('button')) button.disabled = false;
 
     const googleError = new URLSearchParams(location.search).get('googleError');
     if (googleError) {

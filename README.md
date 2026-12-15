@@ -15,7 +15,7 @@ npm ci
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Select **Sign in → Create account** to start a private tracker. The guest view includes sample resolutions and saves changes in the current browser. Account trackers start empty and save in the server's SQLite database under `data/`.
+Open [http://localhost:3000](http://localhost:3000). Select **Create account** to start a tracker or **Sign in** to return to yours. Account trackers start empty and save in the server's SQLite database under `data/`.
 
 Choose a duration and one of the repeat options. For **Custom interval**, set **Repeat every** to a number of days or weeks. Custom intervals count forward from the start date. Use **Jump to date** to edit past or future check-ins, and click a resolution name to change its dates or schedule.
 
@@ -43,7 +43,7 @@ Google accounts and existing email/password accounts are kept separate. An email
 
 Use the **Week**, **Month**, and **Year** buttons to switch views. Click a month or week card to drill down. Tick an empty box to log a check-in. Untick the checked box to undo one. You can log multiple check-ins on any day within a resolution’s dates. Progress shows your total check-ins and how many count toward your scheduled targets.
 
-Open **Theme** in the header to choose a pastel palette. Each account starts in white and restores its saved palette when you sign in, including on another device. Your guest palette is saved separately in the current browser.
+Open **Theme** in the header to choose a pastel palette. Each account starts in white and restores its saved palette when you sign in, including on another device.
 
 ## Google Calendar
 

@@ -1,8 +1,9 @@
+import { handleLink, linkHandles } from './profiles.js';
 import { createFriendMessages } from './friend-messages.js';
 
 const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
 
-export function createFriendsUI({ api, get, accountHeader, openSignIn, openFriendResolution, onSharingChanged, chatFriend, showNotifications, chooseResolutionCopy, beforeRemoveFriend }) {
+export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharingChanged, chatFriend, showNotifications, chooseResolutionCopy, beforeRemoveFriend }) {
   const storageKey = 'resolve-friend-invite';
   const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
   let invite = /^[a-f0-9]{48}$/.test(fragment || '') ? fragment : '';
@@ -21,14 +22,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   const join = get('friend-join');
   const inviteDialog = get('join-invite-dialog');
   const inviteForm = get('join-invite-form');
-  const shareDialog = get('friend-resolutions-dialog');
-  const shareForm = get('friend-resolution-form');
   const removeFriend = get('friend-remove');
-  const manageSharing = get('friend-share-resolutions');
-  const shareStatus = get('friend-resolutions-status');
   const chatPanel = get('chat');
-  const resolutionsPanel = get('friend-resolutions');
-  const shareRecipient = get('friend-share-recipient');
   let email = '';
   let active = '';
   let state;
@@ -36,8 +31,6 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   let refreshId = 0;
   let usernameEdited = false;
   let selectedFriend;
-  let shared;
-  let shareRefreshId = 0;
   let unread = new Set();
   const messages = createFriendMessages({ api, get, accountHeader, showNotifications(account, result) {
     unread = new Set((result.messages || []).map(item => item.sender));
@@ -82,7 +75,12 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
         const row = create('li', '');
         const button = create('button', '');
         button.dataset.chatId = item.id;
-        button.append(avatar(item), create('span', item.name || '@' + item.username));
+        button.append(avatar(item), create('span', item.name || 'Chat'));
+        if (!item.name) {
+          row.className = 'direct-row';
+          row.append(handleLink(item.username));
+          button.setAttribute('aria-label', 'Chat with @' + item.username);
+        }
         button.type = 'button';
         button.setAttribute('aria-pressed', String(item.id === selectedFriend?.id));
         button.classList.toggle('unread', unread.has(item.id));
@@ -106,8 +104,10 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     messages.show(friend, active === 'chat');
     const group = friend?.id < 0;
     get('friend-messages-heading').textContent = group ? friend.name : friend ? '@' + friend.username : 'Chat';
+    if (friend && !group) linkHandles(get('friend-messages-heading'));
     get('group-people').hidden = !friend;
     get('group-people').textContent = group ? '@' + friend.members.split(', ').join(', @') : 'Direct message';
+    if (group) linkHandles(get('group-people'));
     get('friend-chat-empty').hidden = Boolean(friend) || !email;
     removeFriend.hidden = !friend || group;
     get('leave-group').hidden = get('rename-group').hidden = !group;
@@ -143,17 +143,33 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     const friends = state?.friends || [];
     get('group-error').textContent = friends.length < 2 ? 'Add two friends to start a group.' : '';
     get('group-options').replaceChildren(...friends.map(friend => {
-      const label = create('label', '@' + friend.username);
+      const label = linkHandles(create('label', '@' + friend.username));
       const input = document.createElement('input');
       Object.assign(input, { type: 'checkbox', name: 'member', value: friend.id });
+      input.setAttribute('aria-label', 'Select @' + friend.username);
       label.prepend(input);
       return label;
     }));
     groupDialog.showModal();
   };
+  groupForm.oninput = () => { get('group-error').textContent = ''; };
   groupForm.onsubmit = event => {
     event.preventDefault();
     const data = new FormData(groupForm);
+    const name = groupForm.elements.groupName;
+    const error = get('group-error');
+    if (!name.value.trim()) {
+      error.textContent = 'Give your group a name.';
+      name.focus();
+      return;
+    }
+    if (!editingGroup && data.getAll('member').length < 2) {
+      error.textContent = get('group-options').childElementCount < 2
+        ? 'Add two friends to start a group.' : 'Choose at least two friends to start your group.';
+      get('group-options').querySelector('input:not(:checked)')?.focus();
+      return;
+    }
+    data.set('groupName', name.value.trim());
     void perform(event.submitter, get('group-error'), async current => {
       const result = editingGroup
         ? await call('rename-group', { friend: editingGroup, name: data.get('groupName') })
@@ -178,7 +194,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   function listRows(rows, actions = {}) {
     return rows.map(friend => {
       const row = create('li', '');
-      row.append(create('strong', '@' + friend.username));
+      row.append(handleLink(friend.username));
       const buttons = create('div', '');
       buttons.className = 'friend-buttons';
       for (const [action, label] of Object.entries(actions)) {
@@ -204,7 +220,9 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     const chats = [...(state?.friends || []), ...(state?.groups || [])];
     const linkedFriend = chats.find(friend => friend.id === preferredFriend);
     if (active === 'chat' && linkedFriend) chatFriend = undefined;
-    selectFriend(linkedFriend || chats.find(friend => friend.id === selectedFriend?.id) || chats[0]);
+    // Preview the chat controls without opening or reading a conversation.
+    const preview = active === 'chat' && get('tour').open;
+    selectFriend(preview ? undefined : linkedFriend || chats.find(friend => friend.id === selectedFriend?.id) || chats[0]);
     const incoming = get('friend-incoming');
     const outgoing = get('friend-outgoing');
     incoming.hidden = !state?.incoming.length;
@@ -224,13 +242,12 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       : invitation?.own ? 'This is your invite link.'
       : invitation?.username ? '@' + invitation.username + ' invited you to connect.' : '';
 
+    if (invitation?.username) linkHandles(get('friend-invitation-text'));
     if (!usernameEdited) {
       profileForm.elements.username.value = state?.username || '';
     }
     get('friend-dialog-actions').hidden = !state?.username;
-    get('friend-new-resolution').hidden = manageSharing.hidden = !state?.friends.length;
-    shareStatus.textContent = !email ? 'Sign in to launch a challenge with friends.'
-      : !state ? 'Loading friends…' : state.friends.length ? '' : 'No friends yet. Use Add friend to get started.';
+
   }
 
   async function refresh() {
@@ -273,11 +290,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       epoch++;
       refreshId++;
       state = undefined;
-      shareRefreshId++;
-      shared = undefined;
 
       inviteDialog.close();
-      shareDialog.close();
       link.value = '';
       get('friend-link-actions').hidden = true;
       requestForm.reset();
@@ -285,13 +299,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       usernameEdited = false;
     }
     const changedView = selected !== active;
-    if (changedView && active === 'friend-resolutions') {
-      shareRefreshId++;
-      shareDialog.close();
-    }
     active = selected;
     chatPanel.hidden = selected !== 'chat';
-    resolutionsPanel.hidden = selected !== 'friend-resolutions' || !email;
     if (changedView || changedAccount) draw();
     if (selected && (changedView || changedAccount)) void refresh();
   }
@@ -307,9 +316,6 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
   }
 
   get('friends-sign-in').onclick = openSignIn;
-  get('friend-new-resolution').onclick = () => {
-    if (state?.friends.length) openFriendResolution(state.friends);
-  };
   removeFriend.onclick = async () => {
     const friend = selectedFriend;
     if (!friend || !window.confirm('Remove @' + friend.username + '?')) return;
@@ -327,70 +333,6 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
       await refresh();
       if (current === epoch) onSharingChanged();
       if (current === epoch) panelStatus.textContent = '@' + friend.username + ' was removed.';
-    });
-  };
-  async function loadSharingChoices() {
-    const id = ++shareRefreshId;
-    const choices = get('friend-share-choices');
-    const status = get('friend-share-error');
-    const submit = shareForm.querySelector('[type="submit"]');
-    submit.disabled = true;
-    shared = undefined;
-    choices.replaceChildren(choices.firstElementChild);
-    status.textContent = 'Loading resolutions…';
-    try {
-      const friend = Number(shareRecipient.value);
-      const result = await api('friends/resolutions?' + new URLSearchParams({ friend }), undefined, accountHeader());
-      if (id !== shareRefreshId) return;
-      shared = result;
-      const current = new Set(shared.shared);
-      const pending = new Set(shared.pending);
-      const labels = shared.own.map(goal => {
-        const label = create('label', '');
-        const check = document.createElement('input');
-        check.type = 'checkbox';
-        check.value = goal.id;
-        check.checked = current.has(goal.id);
-        check.disabled = check.checked && !pending.has(goal.id);
-        label.append(check, create('span', goal.title));
-        if (check.checked) label.append(create('small', check.disabled ? 'Joined' : 'Invited'));
-        return label;
-      });
-      choices.append(...labels);
-      status.textContent = labels.length ? '' : 'You have no resolutions to share.';
-      submit.disabled = !labels.length;
-    } catch (error) {
-      if (id === shareRefreshId) status.textContent = error.message;
-    }
-  }
-  shareRecipient.onchange = loadSharingChoices;
-  manageSharing.onclick = () => {
-    shareRecipient.replaceChildren(...(state?.friends || []).map(friend => {
-      const option = create('option', '@' + friend.username);
-      option.value = friend.id;
-      return option;
-    }));
-    if (!shareRecipient.value) return;
-    shareDialog.showModal();
-    void loadSharingChoices();
-  };
-  shareForm.onsubmit = event => {
-    event.preventDefault();
-    const friend = Number(shareRecipient.value);
-    if (!shared || !friend) return;
-    const goals = [...get('friend-share-choices').querySelectorAll('input:checked')].map(input => input.value);
-    const button = shareForm.querySelector('[type="submit"]');
-    const id = shareRefreshId;
-    shareRecipient.disabled = true;
-    void perform(button, get('friend-share-error'), async current => {
-      try {
-        await call('share', { friend, goals });
-        if (current !== epoch || id !== shareRefreshId) return;
-        shareDialog.close();
-        onSharingChanged();
-      } finally {
-        shareRecipient.disabled = false;
-      }
     });
   };
   profileForm.elements.username.oninput = () => { usernameEdited = true; };
@@ -441,7 +383,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     inviteForm.elements.username.disabled = Boolean(state.username);
     get('join-invite-username').hidden = Boolean(state.username);
     get('join-invite-help').hidden = Boolean(state.username);
-    get('join-invite-description').textContent = '@' + state.invite.username + ' invited you to connect.';
+    get('join-invite-description').replaceChildren(handleLink(state.invite.username), ' invited you to connect.');
     get('join-invite-error').textContent = '';
     inviteDialog.showModal();
   }
@@ -501,5 +443,5 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, openFrien
     if (chatFriend && state) { draw(); if (chatFriend) void refresh(); }
   }
 
-  return { show, openChat, openFriendPage, promptInvite, hasInvite: () => Boolean(invite) };
+  return { friends: () => state?.friends, show, openChat, openFriendPage, promptInvite, hasInvite: () => Boolean(invite) };
 }
