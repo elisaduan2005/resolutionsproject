@@ -1,8 +1,6 @@
 import { handleLink, linkHandles } from './profiles.js';
 import { createFriendMessages } from './friend-messages.js';
 
-const inviteMessage = 'Add me on Resolve! 🎉\n\nHey guys! Ready to set your resolutions? Want to keep yourself and your friends accountable and achieve your goals together? Want to sync your goals with Google Calendar for easy access and tracking?\n\nJoin Resolve and make this your year!';
-
 export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharingChanged, chatFriend, showNotifications, chooseResolutionCopy, beforeRemoveFriend }) {
   const storageKey = 'resolve-friend-invite';
   const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
@@ -30,6 +28,27 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   let epoch = 0;
   let refreshId = 0;
   let usernameEdited = false;
+  let editingHandle = false;
+  function showHandle() {
+    const name = state?.username;
+    const editing = editingHandle || !name;
+    profileForm.parentElement.hidden = !state;
+    get('friend-identity').hidden = !name || editing;
+    get('friend-handle').textContent = name ? '@' + name : '';
+    profileForm.hidden = !state || !editing;
+    get('cancel-handle').hidden = !name;
+    if (!usernameEdited) profileForm.elements.username.value = name || '';
+  }
+  get('edit-handle').onclick = () => {
+    editingHandle = true;
+    showHandle();
+    profileForm.elements.username.select();
+  };
+  get('cancel-handle').onclick = () => {
+    editingHandle = usernameEdited = false;
+    showHandle();
+    get('edit-handle').focus();
+  };
   let selectedFriend;
   let chatDraft;
   let unread = new Set();
@@ -249,9 +268,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       : invitation?.username ? '@' + invitation.username + ' invited you to connect.' : '';
 
     if (invitation?.username) linkHandles(get('friend-invitation-text'));
-    if (!usernameEdited) {
-      profileForm.elements.username.value = state?.username || '';
-    }
+    showHandle();
     get('friend-dialog-actions').hidden = !state?.username;
 
   }
@@ -301,6 +318,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       inviteDialog.close();
       link.value = '';
       get('friend-link-actions').hidden = true;
+      get('friend-make-link').hidden = false;
       requestForm.reset();
       profileForm.reset();
       usernameEdited = false;
@@ -313,10 +331,12 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   }
 
   function openFriendPage() {
+    get('friend-link-actions').hidden = true;
+    get('friend-make-link').hidden = false;
     get('friend-login').hidden = Boolean(email);
     get('friend-tools').hidden = !email;
     if (!email) return;
-    usernameEdited = false;
+    editingHandle = usernameEdited = false;
     dialogStatus.textContent = '';
     draw();
     void refresh();
@@ -350,7 +370,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       const result = await call('username', { username: name });
       if (current !== epoch) return;
       profileForm.elements.username.value = result.username;
-      usernameEdited = false;
+      editingHandle = usernameEdited = false;
       await refresh();
       if (current !== epoch) return;
       dialogStatus.textContent = 'Saved as @' + result.username + '.';
@@ -422,25 +442,30 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       if (current !== epoch) return;
       const url = new URL('/', location.origin);
       url.hash = new URLSearchParams({ friend: result.invite }).toString();
-      link.value = inviteMessage + '\n\n' + url.href;
+      link.value = url.href;
+      await copyLink();
+      if (current !== epoch) return;
       get('friend-link-actions').hidden = false;
+      get('friend-make-link').hidden = true;
     });
   };
   const share = get('friend-share');
   share.hidden = typeof navigator.share !== 'function';
   share.onclick = async () => {
     try { await navigator.share({ text: link.value }); }
-    catch (error) { if (error.name !== 'AbortError') dialogStatus.textContent = 'Use Copy invite to share the message.'; }
+    catch (error) { if (error.name !== 'AbortError') dialogStatus.textContent = 'Use Copy invite to share the link.'; }
   };
-  get('friend-copy').onclick = async () => {
+  get('friend-copy').onclick = copyLink;
+  async function copyLink() {
     try {
       await navigator.clipboard.writeText(link.value);
       dialogStatus.textContent = 'Invite copied.';
     } catch {
+      get('friend-link-actions').hidden = false;
       link.select();
-      dialogStatus.textContent = 'Copy the selected message to share the invite.';
+      dialogStatus.textContent = 'Copy the selected link to share your invite.';
     }
-  };
+  }
   document.addEventListener('visibilitychange', () => { if (active && !document.hidden) void refresh(); });
   setInterval(() => { if (active && !document.hidden) void refresh(); }, 30_000);
   function openChat(friendId, text) {

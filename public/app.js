@@ -1,12 +1,12 @@
 import { tourData } from './tour-data.js';
-import { setupProfiles, linkHandles, handleLink } from './profiles.js';
+import { profilePicture, setupProfiles, linkHandles, handleLink } from './profiles.js';
 import { addDays, checkInCount, dateKey, endDate, occurrenceKey, parseDate, resolutionStatus, setCheckInCount, weekFor } from './schedule.js';
 import { createFriendsUI } from './friends.js';
 import { medals as medalCatalog } from './medals.js';
 
 const sampleApi = location.search === '?tour=1' ? tourData(new Date()) : null;
 const get = id => document.getElementById(id);
-const showMember = setupProfiles({ get, api, accountHeader, element, pendingSaves: () => saveQueue });
+const showMember = setupProfiles({ get, api, accountHeader, element, icon, pendingSaves: () => saveQueue });
 const goalForm = get('goal-form');
 const accountForm = get('account-form');
 const categories = {
@@ -105,7 +105,7 @@ function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   const path = document.createElementNS(svg.namespaceURI, 'path');
-  path.setAttribute('d', icons[name]);
+  path.setAttribute('d', icons[name] || icons.Personal);
   svg.append(path);
   badge.append(svg);
   badge.setAttribute('aria-hidden', 'true');
@@ -722,6 +722,10 @@ for (const name of Object.keys(categories)) {
   label.append(choice, face);
   get('category-choices').append(label);
 }
+const guideFlower = get('flower').querySelector('svg').cloneNode(true);
+guideFlower.querySelector('defs').remove();
+get('guide-flower').append(guideFlower);
+
 function setupTour() {
   const tour = get('tour');
   const steps = [
@@ -1387,7 +1391,7 @@ function applySession(session) {
   queuedChallengeChecks = 0;
   email = session.email || '';
   get('my-profile').hidden = !email;
-  get('my-profile').classList.toggle('needs-picture', Boolean(email && !session.hasAvatar));
+  profilePicture(session.hasAvatar);
   document.body.classList.toggle('welcoming', !email);
   get('welcome').hidden = Boolean(email);
   tracker = session.tracker || { goals: [], checks: {} };

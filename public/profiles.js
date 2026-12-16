@@ -32,7 +32,22 @@ async function cropPicture(file) {
   } finally { image.close(); }
 }
 
-export function setupProfiles({ get, api, accountHeader, element, pendingSaves }) {
+export function profilePicture(hasAvatar) {
+  const profile = document.getElementById('my-profile');
+  profile.classList.toggle('needs-picture', !hasAvatar);
+  for (const target of document.querySelectorAll('.account-picture')) {
+    target.querySelector('img')?.remove();
+    if (hasAvatar) {
+      const photo = new Image();
+      photo.alt = '';
+      photo.src = '/api/friends/avatar';
+      photo.onerror = () => photo.remove();
+      target.append(photo);
+    }
+  }
+}
+
+export function setupProfiles({ get, api, accountHeader, element, icon, pendingSaves }) {
   const content = get('member-content');
   const status = get('member-status');
   let revision = 0;
@@ -73,7 +88,7 @@ export function setupProfiles({ get, api, accountHeader, element, pendingSaves }
       const user = await api('friends/member?' + params, undefined, headers);
       if (version !== revision) return;
       status.textContent = '';
-      const { username, own, followers, following, viewerName } = user;
+      const { username, own, friends, friendCount, viewerName } = user;
       get('member-title').textContent = own ? 'My profile' : 'Profile';
       async function save(action, data) {
         if (version !== revision) return;
@@ -109,7 +124,7 @@ export function setupProfiles({ get, api, accountHeader, element, pendingSaves }
         element('p', 'member-note', joined));
       const actions = element('div','member-actions');
       if (own) {
-        get('my-profile').classList.toggle('needs-picture', !user.hasAvatar);
+        profilePicture(user.hasAvatar);
         if (!user.hasAvatar) identity.append(element('p', 'picture-reminder', 'Add a profile picture so friends can recognize you.'));
         const input = element('input');
         input.type = 'file';
@@ -123,48 +138,98 @@ export function setupProfiles({ get, api, accountHeader, element, pendingSaves }
         };
         actions.append(input, button(user.hasAvatar ? 'Change picture' : 'Add picture', () => input.click()));
         if (user.hasAvatar) actions.append(button('Remove', () => save('avatar', { avatar:null })));
-      } else if (viewerName) {
-        const followed = followers.includes(viewerName);
-        actions.append(button(followed ? 'Unfollow' : 'Follow', () => save('follow', { username, follow: !followed }), 'button primary'));
+      } else if (viewerName && !user.canView) {
+        const label = user.request === 'received' ? 'Accept request' : user.request === 'sent' ? 'Request sent' : 'Add friend';
+        const add = button(label, () => save('request', { username }), 'button primary');
+        add.disabled = user.request === 'sent';
+        actions.append(add);
       }
       if (!viewerName) actions.append(button('Choose username', () => { location.hash = 'settings'; }));
-      identity.append(actions);
-      if (own) identity.append(element('p','member-note','Signed-in members can see your picture and connections. Only friends can see resolutions you share.'));
-      const stats = element('div','member-stats');
-      const people = element('div','member-people');
-      for (const [label, names] of [['Followers',followers],['Following',following]]) {
-        const stat = button(label, () => {
-          const expand = stat.getAttribute('aria-expanded') !== 'true';
-          for (const item of stats.children) item.setAttribute('aria-expanded','false');
-          stat.setAttribute('aria-expanded',String(expand));
-          people.replaceChildren();
-          if (expand) people.append(...(names.length ? names.map(handleLink) : ['No one yet']));
-        }, 'member-stat');
-        stat.setAttribute('aria-expanded','false');
-        stat.prepend(element('strong','',String(names.length)));
-        stats.append(stat);
+      if (actions.childElementCount) identity.append(actions);
+      const count = element('strong', '', String(friendCount));
+      const label = friendCount === 1 ? 'friend' : 'friends';
+      const people = element('div', 'member-people');
+      const stat = element(own ? 'button' : 'div', 'member-stat');
+      stat.append(count, document.createTextNode(label));
+      if (own) {
+        stat.type = 'button';
+        stat.setAttribute('aria-expanded', 'false');
+        stat.setAttribute('aria-controls', 'profile-friends');
+        people.id = 'profile-friends';
+        people.hidden = true;
+        people.append(...friends.map(handleLink));
+        people.append(button('+ Add friend', () => { location.hash = 'add-friend'; }, 'profile-add'));
+        stat.onclick = () => {
+          people.hidden = !people.hidden;
+          stat.setAttribute('aria-expanded', String(!people.hidden));
+        };
       }
-      identity.append(stats, people);
-      goals.append(element('h2','','Current resolutions'));
+      identity.append(stat, people);
+      if (own) {
+        const requests = element('section');
+        requests.id = 'friend-pending';
+        const pending = user.pending ?? [];
+        const count = element('h2', '', pending.length + (pending.length === 1 ? ' pending request' : ' pending requests'));
+        count.id = 'request-count';
+        count.setAttribute('aria-live', 'polite');
+        requests.append(count);
+        for (const sent of [false, true]) {
+          const rows = pending.filter(item => item.sent === sent);
+          if (!rows.length) continue;
+          const group = element('div');
+          group.id = sent ? 'requests-sent' : 'requests-received';
+          group.append(element('h3', '', sent ? 'Sent' : 'Received'));
+          for (const {id, username} of rows) {
+            const row = element('div', 'profile-request');
+            row.append(handleLink(username));
+            if (sent) row.append(button('Cancel', () => save('cancel', {id})));
+            else row.append(
+              button('Accept', () => save('accept', {id}), 'button primary'),
+              button('Decline', () => save('decline', {id}), 'button outline friend-request-decline')
+            );
+            group.append(row);
+          }
+          requests.append(group);
+        }
+        identity.append(requests);
+      }
+      if (own) identity.append(element('p','member-note','Only you can see your friend list. Friends can see resolutions you share.'));
+      function heading(text, count) {
+        const title = element('h2','',text);
+        title.append(element('span','resolution-count',String(count)));
+        return title;
+      }
+      goals.append(heading('Current resolutions',user.goals.length));
       if (!user.goals.length) goals.append(element('p','member-note', user.canView ?
         (own ? 'No active resolutions yet.' : 'No active resolutions shared.') : 'Resolutions are visible to friends only.'));
       for (const goal of user.goals) {
         const row = element('div','member-goal');
-        row.append(element('strong','',goal.title),element('small','',goal.category));
+        row.append(icon(goal.category), element('strong','',goal.title),element('small','',goal.category));
         goals.append(row);
       }
       if (own) {
         const archive = element('section', 'member-resolutions card');
-        archive.append(element('h2', '', 'Completed resolutions'));
+        archive.append(heading('Completed resolutions',user.completed.length));
         const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
         if (!user.completed.length) archive.append(element('p', 'member-note', 'Resolutions appear here after their end date.'));
         for (const goal of user.completed) {
           const row = element('div', 'member-goal');
           const title = element('div');
           title.append(element('strong', '', goal.title), element('div', 'member-end', 'Ended ' + dates.format(parseDate(goal.end))));
-          row.append(title);
+          row.append(icon(goal.category), title);
           if (goal.category) row.append(element('small', '', goal.category));
           archive.append(row);
+        }
+        if (user.completed.length > 3) {
+          const extra = [...archive.querySelectorAll('.member-goal')].slice(3);
+          const more = button('', () => toggle(extra[0].hidden), 'archive-toggle');
+          function toggle(expanded) {
+            for (const row of extra) row.hidden = !expanded;
+            more.setAttribute('aria-expanded', String(expanded));
+            more.textContent = expanded ? 'Show less' : 'Show all ' + user.completed.length;
+          }
+          toggle(false);
+          archive.append(more);
         }
         lists.append(archive);
       }

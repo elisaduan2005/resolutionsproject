@@ -707,9 +707,7 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 #friend-tools .friend-form p{line-height:1.6;font-size:14px}
 #friend-tools label{margin:0}
 #friend-tools .friend-form h2{display:flex;align-items:center;gap:10px}
-#friend-tools .friend-form h2::before{display:grid;place-items:center;content:"@";width:36px;height:36px;font:700 20px "DM Sans",sans-serif;color:var(--accent);background:var(--soft);border-radius:12px}
-#friend-tools #friend-request-form h2::before{content:"+";background:#def4ea;color:#26795c}
-#friend-tools #friend-dialog-actions>div h2::before{content:"↗";background:#ede6ff;color:#7249a4}
+#friend-tools #friend-profile-form h2::before{display:grid;place-items:center;content:"@";width:36px;height:36px;font:700 20px "DM Sans",sans-serif;color:var(--accent);background:var(--soft);border-radius:12px}
 #friend-dialog-status:not(:empty){font-weight:600;color:var(--accent);background:var(--soft);padding:14px;border-radius:12px}
 #friend-link-actions{min-width:0}
 #friend-profile-form,.medal-summary,#settings-page>.card:first-of-type{background:linear-gradient(135deg,white 35%,var(--wash))}
@@ -894,7 +892,23 @@ dialog.editor{--pad:clamp(16px,3vw,26px);padding:0;border-radius:22px;background
 .top .planner-tabs button{border:0;padding:10px 15px;min-height:38px;font-size:15px;font-weight:600;border-radius:22px}
 .top .planner-tabs button:hover,.header-actions .button:hover{background:var(--soft);color:var(--accent)}
 .top .planner-tabs button[aria-selected=true]{background:var(--accent);color:white}
-.top .header-actions a.button{border:0;border-radius:50%;color:var(--accent);background:var(--wash);box-shadow:none}
+.utility-icons{display:flex;align-items:center;gap:3px;border-radius:28px;padding:3px;background:var(--wash);border:1px solid var(--line)}
+.top .utility-icons a.button{border:0;border-radius:50%;color:var(--accent);background:transparent;box-shadow:none;width:38px;height:38px;min-height:38px}
+.top .utility-icons a.button[aria-current]{background:white;color:var(--accent-hover);box-shadow:0 2px 6px #42203d18}
+.utility-icons svg{width:20px;height:20px}
+.account-picture{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;overflow:hidden;background:var(--soft);color:var(--accent)}
+.account-picture svg{width:65%;height:65%}
+.account-picture:has(img) svg{display:none}
+.account-picture img{width:100%;height:100%;object-fit:cover}
+.top #my-profile{padding:6px 15px 6px 7px;gap:8px;min-height:42px}
+.top #my-profile:hover{color:white;background:var(--accent-hover)}
+.top #my-profile.needs-picture::after{box-sizing:content-box;top:-3px;right:1px;box-shadow:0 1px 3px #6002}
+@media(max-width:540px){
+  .utility-icons{gap:0;padding:2px}
+  .utility-icons svg{width:18px;height:18px}
+  .top #my-profile{padding:7px 10px;min-height:38px}
+  #my-profile .account-picture{display:none}
+}
 .top .header-actions a.button:hover{background:var(--soft)}
 .top-inner{height:auto;min-height:76px;padding-block:12px;flex-wrap:wrap;row-gap:10px}
 #group-options{display:grid;gap:6px;margin-top:10px}
@@ -960,7 +974,7 @@ body:has(#member-page:not([hidden])) .planner-tabs button:hover{background:var(-
 #member-title:focus{outline:none}
 #member-content{overflow-wrap:anywhere;display:grid;grid-template-columns:minmax(300px,36%) minmax(0,1fr);gap:24px;align-items:start}
 .member-identity,.member-resolutions{padding:clamp(18px,2.6vw,32px);border-radius:24px}
-.member-identity{background:linear-gradient(160deg,#ffdae9,white 48%);text-align:center}
+.member-identity{background:linear-gradient(160deg,var(--soft),white 48%);text-align:center}
 .member-resolutions h2{font-size:26px;margin:0 0 18px}
 .member-resolutions .member-note{text-align:left}
 @media(max-width:760px){
@@ -969,17 +983,20 @@ body:has(#member-page:not([hidden])) .planner-tabs button:hover{background:var(-
 
 }
 #member-status:empty,.member-people:empty{display:none}
-.member-avatar{margin:4px auto 12px;width:100px;height:100px;display:grid;place-items:center;color:#8a3356;background:#ffc4da;font:700 40px Georgia;border:5px solid white;border-radius:50%;box-shadow:0 5px 18px #87265220}
+.member-avatar{margin:4px auto 12px;width:100px;height:100px;display:grid;place-items:center;color:var(--accent);background:var(--tint-strong);font:700 40px Georgia;border:5px solid white;border-radius:50%;box-shadow:0 5px 18px #87265220}
 .member-avatar img{width:90px;height:90px;border-radius:50%;object-fit:cover}
 .member-identity h2{margin:0;font-size:22px}
 .member-note{font-size:14px;color:var(--muted);line-height:1.5;margin:6px 0 14px}
 .member-actions,.member-people{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0}
 .member-actions .button{font-size:14px;border-radius:24px;padding:8px 15px;min-height:38px}
-.member-stats{display:flex;background:var(--wash);border-radius:18px;margin:18px 0 8px;padding:5px}
-.member-stat{flex:1;background:none;border:none;font-size:14px;padding:10px;color:var(--muted);border-radius:14px}
-.member-stat strong{display:block;color:var(--accent);font-size:22px}
-.member-stat:hover,.member-stat[aria-expanded=true]{background:var(--soft)}
-.member-people{max-height:160px;overflow:auto}
+.member-stat{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;background:var(--wash);border:1px solid var(--line);border-radius:16px;padding:13px;margin:18px 0 10px;font-size:15px;font-weight:600;color:var(--accent-hover)}
+.member-stat strong{font-size:20px;color:var(--accent)}
+button.member-stat::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 0 0 6px}
+button.member-stat[aria-expanded=true]::after{transform:rotate(225deg);margin-top:4px}
+button.member-stat:hover,.member-stat[aria-expanded=true]{background:var(--soft)}
+.member-people{max-height:214px;overflow:auto;padding:2px}
+.member-people .handle-link,.profile-add{font-size:13px;font-weight:600;padding:8px 12px;border:1px solid var(--line);border-radius:20px;background:white;color:var(--accent)}
+.profile-add{background:var(--wash)}
 .member-goal{display:flex;justify-content:space-between;text-align:left;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
 .member-goal small{background:var(--soft);color:var(--accent);padding:5px 10px;border-radius:18px}
 @media(max-width:540px){
@@ -1164,3 +1181,100 @@ body:has(#tour[open]) #settings-page{padding-bottom:min(540px,75dvh)}
 #feedback-items article{padding:18px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 #feedback-items p{white-space:pre-wrap}
 #feedback-items a{display:inline-block;color:var(--accent);margin-top:10px}
+
+#utility-layout:not(:has(#medals-page:not([hidden]))),#member-page{padding-top:16px}
+#utility-layout:not(:has(#medals-page:not([hidden]))),.utility-page:not(#medals-page),#friend-tools,#friend-dialog-actions,.member-lists{gap:15px}
+#member-title,.utility-page:not(#medals-page)>h1{font-size:clamp(32px,3vw,38px)}
+.member-heading{margin-bottom:16px}
+#member-content{gap:18px}
+.member-identity,.member-resolutions,.utility-page:not(#medals-page) .card{border-radius:20px;box-shadow:0 4px 18px #59374a06;padding:clamp(18px,2vw,24px)}
+
+.member-identity{background:linear-gradient(var(--soft) 0 69px,white 69px)}
+.member-avatar{width:88px;height:88px;margin:0 auto 10px}
+.member-avatar img{width:78px;height:78px}
+.member-note{font-size:13px;margin:6px 0}
+.member-actions .button{padding:7px 12px;font-size:13px}
+.member-stat{padding:9px}
+.member-resolutions h2{font-size:22px;display:flex;align-items:center;gap:10px;margin:0 0 14px}
+.resolution-count{font:700 13px "DM Sans",sans-serif;color:var(--accent-hover);background:var(--soft);border-radius:24px;padding:4px 9px}
+.member-goal{justify-content:start;font-size:15px;padding:11px 0}
+.member-goal:last-child{padding-bottom:0}
+.member-goal .category-icon{width:32px;height:32px;border-radius:11px;color:#50485c}
+.member-goal .category-icon svg{width:19px;height:19px}
+.member-goal small{margin-left:auto;background:var(--wash);font-size:12px}
+.member-end{margin-top:2px;font-size:12px}
+.archive-toggle{padding:0;background:none;border:0;color:var(--accent);font-size:14px;font-weight:700;margin-top:12px}
+.archive-toggle:hover{text-decoration:underline}
+
+/* Friend invitations */
+#friend-tools,#about-page{grid-template-columns:minmax(250px,34%) minmax(0,1fr);gap:18px;align-items:start}
+#friend-tools .friend-account,.guide-intro{text-align:center;background:linear-gradient(var(--soft),white 70%)}
+#friend-identity .account-picture{width:76px;height:76px;margin:0 auto 14px;border:4px solid white;box-shadow:0 4px 16px #55213614}
+#friend-identity div{display:grid;gap:3px;overflow-wrap:anywhere}
+#friend-identity div span{color:var(--muted);font-size:13px}
+#friend-handle{font-size:18px;color:var(--accent-hover)}
+#friend-tools .button,.guide-intro .button{font-size:14px;min-height:42px;border-radius:24px;padding:9px 16px}
+#friend-identity button{margin-top:20px}
+#friend-tools #friend-profile-form{display:flex;flex-direction:column;text-align:left}
+#friend-tools #friend-profile-form h2{font-size:20px}
+#friend-tools #friend-profile-form .friend-buttons{gap:6px}
+#friend-tools #friend-profile-form button{font-size:13px;padding-inline:11px}
+#friend-tools .friend-account:has(+ [hidden]){grid-column:1/-1}
+#friend-tools #friend-dialog-actions{grid-template-columns:1fr;gap:20px}
+#friend-dialog-actions .friend-form{width:100%;position:relative;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center}
+#friend-dialog-actions .friend-form+div{padding-top:20px;border-top:1px solid var(--line)}
+#friend-dialog-actions h2,#friend-dialog-actions p,#friend-link-actions{grid-column:1/-1}
+#friend-dialog-actions h2{font-size:22px;margin:0;padding-right:64px}
+#friend-dialog-actions p{padding-right:64px;margin:0 0 8px}
+.invite-art{position:absolute;right:0;top:0;width:68px}
+div.friend-form .invite-art{top:20px}
+#friend-dialog-actions .handle-field{position:relative}
+.handle-field::before{content:"@";position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--accent);font-size:17px;pointer-events:none}
+#friend-dialog-actions input{border-radius:14px;padding:10px 12px 10px 34px;background:white;font-weight:500;font-size:16px;height:44px}
+#friend-dialog-actions #friend-make-link{color:var(--accent);background:var(--wash)}
+#friend-dialog-actions #friend-make-link:hover{background:var(--soft)}
+#friend-dialog-status{grid-column:1/-1}
+#friend-pending{margin-top:14px;text-align:left}
+#friend-pending h2{justify-content:center}
+.profile-request{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px}
+.profile-request .handle-link{margin-right:auto;overflow-wrap:anywhere;max-width:100%}
+#friend-pending h2{font:600 15px "DM Sans",sans-serif;color:var(--muted);margin:0;display:flex;align-items:center;gap:10px}
+#friend-pending h2:before{content:"";width:9px;height:9px;background:var(--tint-strong);border-radius:50%;box-shadow:0 0 0 4px var(--wash)}
+#friend-pending:has(div:not([hidden])) h2:before{background:var(--accent)}
+#friend-pending h3{border-top:1px solid var(--line);padding-top:15px;margin:15px 0 0;font-size:14px}
+#friend-pending .button{min-height:36px;padding:7px 14px}
+#friend-dialog-status:empty{display:none}
+
+/* Guide */
+#about-page h1{grid-column:1/-1}
+#about-page .guide-intro h2{font-size:24px;margin:0}
+#about-page .guide-intro p{margin:8px auto 18px;max-width:27ch}
+#guide-flower{width:132px;margin:0 auto 16px;--bloom:1;--petal-color:100%;--tilt:10deg}
+#guide-flower svg{display:block;width:100%}
+#about-page p{font-size:14px;line-height:1.6}
+#about-page .back-link{background:none;padding:0;border:0;display:block}
+#about-page [data-feedback]{margin:15px auto 0}
+.guide-more .back-link{margin:0 0 16px}
+.guide-more summary{font-size:15px;padding:16px 0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.guide-more summary::-webkit-details-marker{display:none}
+.guide-more summary::after{content:"+";color:var(--accent);font-size:20px;font-weight:400;line-height:1}
+.guide-more details[open] summary::after{content:"−"}
+.guide-more details:last-child:not([open]) summary{padding-bottom:0}
+@media(max-width:760px){
+  #friend-tools,#about-page{grid-template-columns:minmax(0,1fr);gap:12px}
+  #friend-identity{display:flex;gap:10px;align-items:center;text-align:left}
+  #friend-identity .account-picture{width:42px;height:42px;margin:0}
+  #friend-identity button{margin:0 0 0 auto;padding:8px 10px;font-size:13px}
+  #friend-handle{font-size:15px}
+  #friend-tools .friend-account{padding:14px}
+  #guide-flower{width:90px;margin-bottom:8px}
+}
+@media(max-width:540px){
+  #friend-dialog-actions .friend-form{grid-template-columns:minmax(0,1fr);gap:9px}
+  #friend-dialog-actions button[type=submit],#friend-make-link{width:100%}
+  #friend-dialog-actions h2{font-size:21px}
+  #friend-dialog-actions p{padding:0}
+  .invite-art{width:54px}
+  .member-resolutions h2{font-size:20px}
+  .member-goal{gap:7px}
+}

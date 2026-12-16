@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDatabase } from './database.mjs';
 import { createFriends } from './friends.mjs';
 
-test('profiles separate following from friendship and respect private and inactive goals', async () => {
+test('profiles count accepted friends in both directions and protect private goals and friend lists', async () => {
   const db = openDatabase(':memory:');
   await db.exec(`
     PRAGMA foreign_keys=ON;
@@ -23,17 +23,23 @@ test('profiles separate following from friendship and respect private and inacti
   await db.prepare('UPDATE accounts SET tracker=? WHERE id=2').run(JSON.stringify({ goals, checks:{} }));
   assert.equal((await view(2)).goals.length, 2);
   assert.deepEqual((await view(2)).completed.map(goal => goal.title), ['ended']);
-  const follow = value => friends.update(1, 'follow', {username:'mira',follow:value});
-  await follow(true);
-  await follow(true);
-  assert.deepEqual((await view(1)).following, ['mira']);
-  assert.deepEqual((await view(1,'mira')).followers, ['lily']);
+  await friends.update(1, 'follow', {username:'mira', follow:true});
+  await friends.update(1, 'request', {username:'mira'});
+  assert.equal((await view(2)).friendCount, 0);
+  assert.deepEqual((await view(1)).pending, [{id:2, username:'mira', sent:true}]);
+  assert.deepEqual((await view(2)).pending, [{id:1, username:'lily', sent:false}]);
+  assert.deepEqual((await view(1,'mira')).pending, []);
+  assert.equal((await view(2,'lily')).request, 'received');
+  assert.equal((await view(1,'mira')).request, 'sent');
   assert.deepEqual((await view(1,'mira')).goals, []);
-  await db.exec('INSERT INTO friendships VALUES(1,2,1,1)');
+  await friends.update(2, 'request', {username:'lily'});
+  assert.deepEqual((await view(2)).pending, []);
+  assert.deepEqual((await view(2)).friends, ['lily']);
+  assert.deepEqual((await view(1)).friends, ['mira']);
+  assert.equal((await view(1,'mira')).friendCount, 1);
+  assert.deepEqual((await view(1,'mira')).friends, []);
   assert.deepEqual((await view(1,'mira')).goals.map(goal => goal.title), ['visible']);
   assert.deepEqual((await view(1,'mira')).completed, []);
-  await follow(false);
-  assert.deepEqual((await view(2)).followers, []);
   assert.equal((await view(1,'mira')).goals.length, 1);
   assert.equal((await friends.update(2,'avatar',{avatar:'invalid'})).status,400);
 });

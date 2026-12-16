@@ -1015,13 +1015,15 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return ok({ tracker, shares: (await weeklyShares(account)).body });
   }
 
-  async function list(account, token) {
-    const rows = await db.prepare(`
+  const friendRows = db.prepare(`
       SELECT friend_profiles.account AS id, friend_profiles.username, requester, accepted
       FROM friendships JOIN friend_profiles
         ON friend_profiles.account = CASE WHEN first_account = ? THEN second_account ELSE first_account END
       WHERE first_account = ? OR second_account = ? ORDER BY friend_profiles.username
-    `).all(account, account, account);
+  `);
+
+  async function list(account, token) {
+    const rows = await friendRows.all(account, account, account);
     const owner = await inviteOwner(token);
     return ok({
       username: (await profile.get(account))?.username || '',
@@ -1043,16 +1045,15 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       FROM memberships LEFT JOIN friend_profiles USING(account) WHERE account=?
     `).get(id);
     if (!memberInfo) return error(404, 'Profile unavailable.');
-    const followers = await db.prepare(`
-      SELECT username FROM follows JOIN friend_profiles ON account=follower
-      WHERE followed=? ORDER BY username
-    `).all(id);
-    const following = await db.prepare(`
-      SELECT username FROM follows JOIN friend_profiles ON account=followed
-      WHERE follower=? ORDER BY username
-    `).all(id);
+    const rows = await friendRows.all(id, id, id);
+    const friends = rows.filter(row => row.accepted);
+    const pending = own ? rows.filter(row => !row.accepted).map(row => ({
+      id: row.id, username: row.username, sent: row.requester === id,
+    })) : [];
+    const connection = rows.find(row => row.id === viewer);
     const viewerName = (await profile.get(viewer))?.username;
-    const canView = own || await canShare(viewer, id);
+    const canView = own || Boolean(connection?.accepted);
+    const request = connection && !connection.accepted ? (connection.requester === viewer ? 'sent' : 'received') : null;
     const goals = [];
     const completed = [];
     if (canView) {
@@ -1066,7 +1067,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     }
     completed.sort((a, b) => b.end.localeCompare(a.end));
     return ok({ ...memberInfo, own, canView, goals, completed, viewerName,
-      followers: followers.map(row => row.username), following: following.map(row => row.username) });
+      request, pending, friendCount: friends.length, friends: own ? friends.map(row => row.username) : [] });
   }
 
   async function update(account, action, data) {
