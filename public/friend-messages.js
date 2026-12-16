@@ -23,6 +23,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   let friend;
   const drafts = new Map();
+  const quickDrafts = new Set();
   let active = false;
   let entries = [];
   let hasEarlier = false;
@@ -68,6 +69,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   function setAccount(email) {
     if (email === account) return;
     drafts.clear();
+    quickDrafts.clear();
     draft.value = '';
     account = email;
     badgeRequest = undefined;
@@ -253,11 +255,13 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     if (scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 48) void markRead();
   });
   draft.addEventListener('keydown', event => {
+    if (quickDrafts.has(friend?.id)) return;
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     if (!event.repeat && draft.value.trim() && !send.disabled) form.requestSubmit(send);
   });
   draft.oninput = () => {
+    if (!draft.value) quickDrafts.delete(friend?.id);
     draftKey = undefined;
     flagDraft();
   };
@@ -276,7 +280,10 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     try {
       const result = await api('friends/messages', { friend: friend.id, body, key: messageKey }, accountHeader());
       if (request !== key) return;
-      if (draftKey === messageKey) draft.value = '';
+      if (draftKey === messageKey) {
+        draft.value = '';
+        quickDrafts.delete(friend.id);
+      }
       draftKey = undefined;
       receive(result);
     } catch (error) {
@@ -373,5 +380,17 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
 
   setInterval(poll, 8_000);
   document.addEventListener('visibilitychange', poll);
-  return { show, setAccount };
+  function prefill(text) {
+    const next = draft.value ? draft.value + ' ' + text : text;
+    if (next.length <= draft.maxLength) {
+      quickDrafts.add(friend.id);
+      draft.value = next;
+      draft.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      status.textContent = 'Shorten your draft to add this message.';
+    }
+    draft.focus();
+  }
+
+  return { show, setAccount, prefill };
 }

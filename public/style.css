@@ -676,12 +676,16 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 }
 
 /* Pages reached from the header */
-#utility-layout{display:grid;grid-template-columns:clamp(190px,19vw,244px) minmax(0,1fr);gap:clamp(22px,3vw,44px);align-items:start}
-.utility-nav{position:sticky;top:18px;padding:12px;display:grid;gap:5px}
-.utility-nav a{display:flex;align-items:center;gap:12px;padding:13px 12px;color:var(--muted);font-size:15px;font-weight:600;text-decoration:none;border-radius:12px}
-.utility-nav .back-link{width:100%;margin-bottom:6px;border-bottom:1px solid var(--line);border-radius:0;padding-bottom:18px;font-size:14px}
-.utility-nav a:hover{background:var(--wash)}
-.utility-nav [aria-current],.header-actions a[aria-current]{color:var(--accent);background:var(--soft)}
+#member-page > .back-link{margin-bottom:18px}
+#utility-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;max-width:1040px}
+.layout > .back-link{display:block;width:fit-content;padding:8px 0}
+.back-link:hover{text-decoration:underline}
+.quick-dms{display:flex;flex-wrap:wrap;gap:7px;margin:0 18px;padding:14px 0;border-top:1px solid var(--line)}
+.quick-dms span{width:100%;font-size:13px;color:var(--muted);font-weight:600}
+.quick-dms button{white-space:nowrap;background:var(--wash);border:1px solid var(--line);border-radius:20px;color:var(--accent-hover);font-size:13px;font-weight:600;padding:8px 12px}
+.quick-dms button:hover{background:var(--soft)}
+#activity-list .kudos-credit{grid-column:2/-1;margin:0;color:var(--accent-hover);font-size:13px;overflow-wrap:anywhere}
+.header-actions a[aria-current]{color:var(--accent);background:var(--soft)}
 .utility-page{display:grid;gap:18px;min-width:0}
 .utility-page>h1{font-size:clamp(32px,3.3vw,44px);outline:none}
 .utility-page>p{line-height:1.6;font-size:15px}
@@ -736,10 +740,8 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
   #medals-page #account-medals-list{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:930px){
-  #utility-layout{grid-template-columns:minmax(0,1fr);gap:14px;padding-top:12px}
-  .utility-nav{position:static;display:block;background:none;border:0;box-shadow:none;padding:0}
-  .utility-nav a:not(.back-link){display:none}
-  .utility-nav .back-link{padding:8px 0;border:0;margin:0}
+  #utility-layout,#member-page{gap:14px;padding-top:12px}
+  #member-page > .back-link{margin-bottom:14px}
 }
 @media(max-width:680px){
   #medals-page #account-medals-list,#settings-page #themes{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -774,7 +776,8 @@ dialog{max-height:calc(100dvh - 28px);overflow:auto}
 .activity-chat:hover{background:var(--soft)}
 .progress-ring{--ring-color:var(--accent);display:grid;place-items:center;flex:none;width:76px;height:76px;background:conic-gradient(var(--ring-color) var(--completion),var(--soft) 0);color:var(--ring-color);border-radius:50%}
 .progress-ring.full{--ring-color:#12805c}
-.progress-ring strong{display:grid;place-items:center;background:white;border-radius:50%;width:82%;height:82%;font-size:19px;letter-spacing:-.04em}
+.progress-ring strong img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.progress-ring strong{position:relative;overflow:hidden;display:grid;place-items:center;background:white;border-radius:50%;width:82%;height:82%;font-size:19px;letter-spacing:-.04em}
 #my-daily-ring .progress-ring{width:58px;height:58px}
 .activity-card .friends-list{margin:0 18px;border-top:1px solid var(--line)}
 #activity-list .activity-resolution{grid-template-columns:auto minmax(0,1fr) auto;gap:10px}
@@ -907,6 +910,8 @@ dialog.editor{--pad:clamp(16px,3vw,26px);padding:0;border-radius:22px;background
 }
 
 /* Journal cover */
+.checking-session > :not(#session-loading),body:not(.checking-session) #session-loading{display:none!important}
+#session-loading{min-height:100svh;display:grid;place-content:center;text-align:center;gap:12px;color:#973964;background:#fff7fa;font-weight:700}
 body:not(.welcoming) #welcome,.welcoming > :is(.top,main,#utility-layout,#friend-notifications){display:none}
 #welcome{min-height:100svh;display:flex;align-items:center;justify-content:center;gap:clamp(68px,10vw,170px);padding:86px 6vw;background:radial-gradient(ellipse at 25% 35%,#fff7f6,transparent 65%),#ffe3ed;color:#59213e}
 .journal{width:min(30vw,370px);aspect-ratio:.74;position:relative;transform:rotate(-8deg);border-radius:4% 7% 7% 4%;background:#bd627e;box-shadow:0 4px #ad5774,4px 22px 28px #92264b35,15px 40px 70px #a4395b22;container-type:inline-size}
@@ -937,17 +942,20 @@ body:not(.welcoming) #welcome,.welcoming > :is(.top,main,#utility-layout,#friend
 }
 
 /* Member profiles */
+#my-profile.needs-picture{position:relative}
+#my-profile.needs-picture::after{content:"";position:absolute;top:-2px;right:0;width:11px;height:11px;border-radius:50%;border:2px solid white;background:#e63241}
+.picture-reminder{color:#ad263c;font-size:14px;font-weight:600;margin:14px 0 0}
 #my-profile{border-radius:24px;font-size:14px;white-space:nowrap}
 .handle-link,#friends #friends-list button.handle-link{display:inline;background:none;border:0;padding:0;width:auto;min-height:0;font:inherit;color:var(--accent);cursor:pointer;overflow-wrap:anywhere}
 .handle-link:hover,#friends #friends-list button.handle-link:hover{text-decoration:underline;text-underline-offset:3px}
 #friends #friends-list .direct-row{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;padding:5px 0;font-weight:600;font-size:14px}
 #friends #friends-list .direct-row [data-chat-id]{width:auto;margin-left:auto;flex:none;font-size:12px;padding:5px;gap:5px}
 .direct-row .chat-avatar{width:26px;height:26px;font-size:12px}
-#member-page{max-width:1180px;padding-top:clamp(20px,4vw,50px)}
+#member-page{max-width:1040px}
 body:has(#member-page:not([hidden])) .planner-tabs button[aria-selected=true]{background:transparent;color:var(--muted)}
 body:has(#member-page:not([hidden])) .planner-tabs button:hover{background:var(--soft)}
 .member-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:24px}
-.member-heading a{text-decoration:none;font-size:14px;border-radius:24px}
+
 #member-title{margin:0;font-size:clamp(28px,4vw,42px)}
 #member-title:focus{outline:none}
 #member-content{overflow-wrap:anywhere;display:grid;grid-template-columns:minmax(300px,36%) minmax(0,1fr);gap:24px;align-items:start}
@@ -958,7 +966,7 @@ body:has(#member-page:not([hidden])) .planner-tabs button:hover{background:var(-
 @media(max-width:760px){
   #member-content{grid-template-columns:minmax(0,1fr);gap:16px}
   .member-heading{margin-bottom:16px}
-  .member-heading a{padding:8px 12px;font-size:13px}
+
 }
 #member-status:empty,.member-people:empty{display:none}
 .member-avatar{margin:4px auto 12px;width:100px;height:100px;display:grid;place-items:center;color:#8a3356;background:#ffc4da;font:700 40px Georgia;border:5px solid white;border-radius:50%;box-shadow:0 5px 18px #87265220}
@@ -1064,7 +1072,7 @@ html:has(#tour[open]){overflow:hidden}
 #tour-card.compact .tour-practice svg{width:clamp(50px,14vh,126px)}
 
 /* Tour examples for social features, medals and settings */
-body:has(#tour[open]) #settings-page > .card:not(.theme-picker){display:none}
+
 .tour-friends>div{align-items:center;gap:22px;font-size:15px}
 .tour-friends b{background:#ffe4ed;color:#a33160;border-radius:20px;padding:8px 12px;font-size:14px}
 .tour-chat,.tour-medal{display:grid;justify-items:center;gap:10px;position:relative;z-index:1}
@@ -1096,9 +1104,11 @@ body:has(#tour[open]) #settings-page{padding-bottom:min(540px,75dvh)}
 .leader-heading h3{margin:0;font:700 21px "Playfair Display",Georgia,serif;letter-spacing:-.03em}
 #leader-date{margin:6px 6px 14px 54px;color:var(--muted);font-size:13px}
 #leader-list{list-style:none;margin:0;padding:0;display:grid;gap:5px;max-height:480px;overflow:auto}
-#leader-list li{display:grid;grid-template-columns:29px minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 10px;border-radius:14px}
+#leader-list li{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 10px;border-radius:14px}
 .leader-self{background:var(--soft)}
-.leader-rank{display:grid;place-items:center;width:29px;height:29px;border-radius:50%;font-weight:700;font-size:14px;color:var(--muted);background:#f5f4f8}
+#leader-list .progress-ring{position:relative;width:42px;height:42px}
+#leader-list .progress-ring strong{font-size:15px}
+.leader-rank{position:absolute;bottom:-4px;right:-4px;display:grid;place-items:center;min-width:17px;height:17px;border:1px solid white;border-radius:12px;font-weight:700;font-size:10px;color:var(--muted);background:#f5f4f8}
 .leader-rank[data-rank="1"]{background:linear-gradient(140deg,#fff3c8,#ffd371);color:#85530b}
 .leader-rank[data-rank="2"]{background:linear-gradient(140deg,#f0f5fe,#c5d1e4);color:#455472}
 .leader-rank[data-rank="3"]{background:linear-gradient(140deg,#ffebda,#f6bc97);color:#894225}
@@ -1123,3 +1133,34 @@ body:has(#tour[open]) #settings-page{padding-bottom:min(540px,75dvh)}
 @media(max-width:480px){
   #goal-form .dialog-actions .button{padding-inline:10px;font-size:13px}
 }
+
+.member-lists{display:grid;min-width:0;gap:20px}
+.member-end{font-size:13px;color:var(--muted);margin-top:5px}
+
+.site-footer [data-feedback]{background:none;border:none;margin-right:14px;padding:10px}
+.compose-dialog{width:min(448px,calc(100% - 28px));padding:clamp(18px,4vw,28px);border-radius:24px;background:linear-gradient(160deg,var(--wash),white 32%);box-shadow:0 22px 80px #52193926}
+.compose-dialog form{display:grid;gap:17px}
+.compose-dialog .dialog-heading{margin:0}
+.compose-dialog .dialog-heading h2{margin:0;font-size:28px;letter-spacing:-.04em}
+.compose-dialog .close{border-radius:50%;background:white;border:1px solid var(--line);width:34px;height:34px}
+.feedback-topics{display:flex;gap:8px;padding:0;margin:0;border:0;min-width:0}
+.feedback-topics legend,.compose-dialog .compose-field{font-size:14px;font-weight:700;display:block;margin:0;padding:0}
+.feedback-topics legend{margin-bottom:9px}
+.feedback-topics label{position:relative;flex:1;cursor:pointer;margin:0;padding:9px 6px;font-size:14px;text-align:center;font-weight:600;border:1px solid var(--line);background:white;border-radius:20px}
+.feedback-topics input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.feedback-topics label:has(:checked){background:var(--soft);color:var(--accent-hover);border-color:var(--accent)}
+.feedback-topics label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+.compose-field span{color:var(--muted);font-weight:400}
+.compose-dialog .compose-field :is(textarea,input){display:block;width:100%;margin-top:7px;padding:12px 14px;background:white;border:1px solid var(--line);border-radius:14px;font:inherit;font-weight:400;font-size:16px;line-height:1.45;resize:vertical}
+.compose-dialog .compose-field :is(textarea,input):focus{outline:2px solid var(--soft);border-color:var(--accent)}
+.compose-dialog .button{border-radius:24px;min-height:46px}
+.compose-dialog .compose-note,#feedback-inbox time,.chat-audience p{font-size:13px;color:var(--muted);line-height:1.5;margin:0}
+.compose-dialog [role=status]{margin:0;color:var(--accent-hover);font-size:14px}
+.compose-dialog [role=status]:empty{display:none}
+.chat-audience{background:var(--wash);border-radius:14px;padding:14px;overflow-wrap:anywhere}
+.chat-audience strong{display:block;margin-bottom:4px}
+#group-rings .message-group{display:inline-flex;align-items:center;gap:6px;margin-top:12px;border-radius:20px;min-height:36px;padding:7px 14px;font-size:14px;color:var(--accent-hover)}
+#group-rings .message-group:hover{background:var(--soft)}
+#feedback-items article{padding:18px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#feedback-items p{white-space:pre-wrap}
+#feedback-items a{display:inline-block;color:var(--accent);margin-top:10px}

@@ -1,5 +1,5 @@
 import { checkInMedals, medals as medalCatalog } from './public/medals.js';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { containsSlur } from './message-moderation.mjs';
 import { addDays, checkInCount, dateKey, endDate, parseDate, resolutionStatus, trackerStats, weekFor } from './public/schedule.js';
 
@@ -85,6 +85,12 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     );
     CREATE TABLE IF NOT EXISTS chat_groups (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS challenge_chats (
+      host INTEGER NOT NULL REFERENCES friend_profiles(account) ON DELETE CASCADE,
+      goal TEXT NOT NULL,
+      room INTEGER NOT NULL UNIQUE REFERENCES chat_groups(id) ON DELETE CASCADE,
+      PRIMARY KEY(host,goal)
     );
     CREATE TABLE IF NOT EXISTS chat_members (
       room INTEGER REFERENCES chat_groups(id) ON DELETE CASCADE,
@@ -224,11 +230,55 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     for (const id of ids) {
       if (!await canShare(account, id)) return error(403, 'Only accepted friends can be added.');
     }
+    return ok({ id: await insertGroup(account, name, [account, ...ids]) });
+  }
+
+  async function insertGroup(account, name, members) {
     const { id } = await db.prepare('INSERT INTO chat_groups(name,creator) VALUES (?,?) RETURNING id').get(name,account);
-    for (const person of [account, ...ids]) {
+    for (const person of members) {
       await db.prepare('INSERT INTO chat_members(room,account) VALUES (?,?)').run(id, person);
     }
-    return ok({ id: -id });
+    return -id;
+  }
+
+  // A preview only reads membership. The first send and room creation share one transaction.
+  async function challengeChat(account, { owner = account, goal, preview, audience, body, key }) {
+    if (!Number.isSafeInteger(owner) || owner <= 0 || typeof goal !== 'string') return error(400, 'Choose a challenge.');
+    const participants = await challengeGroupMembers(owner, goal);
+    const ids = [owner, ...participants.map(row => row.recipient)].sort((a,b) => a - b);
+    if (ids.length < 2 || !ids.includes(account)) return error(403, 'This group is no longer available.');
+    const challenge = visibleTracker(await trackerFor(owner)).goals.find(item => item?.id === goal);
+    if (!challenge) return error(404, 'This challenge is no longer available.');
+    const users = await db.prepare(`
+      SELECT account, username FROM friend_profiles WHERE account IN (SELECT value FROM json_each(?)) ORDER BY account
+    `).all(JSON.stringify(ids));
+    const fingerprint = createHash('sha256').update(JSON.stringify(users)).digest('hex');
+    // Never deliver to a stale roster or expose earlier messages to someone new.
+    const linked = await db.prepare('SELECT room FROM challenge_chats WHERE host=? AND goal=?').get(owner, goal);
+    const members = linked && await db.prepare('SELECT account FROM chat_members WHERE room=? ORDER BY account').all(linked.room);
+    const existing = members && members.length === ids.length && members.every((row, i) => row.account === ids[i]);
+    if (preview === true) {
+      return ok({ id: existing ? -linked.room : null, audience: fingerprint,
+        recipients: users.filter(user => user.account !== account).map(user => user.username) });
+    }
+    if (audience !== fingerprint) return error(409, 'Participants changed. Reopen the group to review who will receive your message.');
+    if (typeof key !== 'string' || typeof body !== 'string' || !body.trim()) return error(400, 'Enter a message.');
+    if (!existing) {
+      const prior = await db.prepare('SELECT 1 FROM group_messages WHERE sender=? AND client_key=?').get(account, key);
+      if (prior) return error(409, 'This message was already sent.');
+    }
+    const name = containsSlur(challenge.title) ? 'Challenge chat' : Array.from(challenge.title).slice(0, 60).join('');
+    const friend = existing ? -linked.room : await insertGroup(account, name, ids);
+    const result = await sendMessage(account, { friend, body, key });
+    if (result.status !== 200) {
+      if (!existing) await db.prepare('DELETE FROM chat_groups WHERE id=?').run(-friend);
+      return result;
+    }
+    if (!existing) await db.prepare(`
+      INSERT INTO challenge_chats(host,goal,room) VALUES(?,?,?)
+      ON CONFLICT(host,goal) DO UPDATE SET room=excluded.room
+    `).run(owner, goal, -friend);
+    return ok({ id: friend });
   }
 
   async function groupsFor(account) {
@@ -444,12 +494,25 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const challenges = joined.map(({ goal, checks, owner: host }) => ({
       goal, checks, host, reaction: joinedReactions.find(row => row.goal === goal.id && row.host === host),
     }));
-    return [...own, ...challenges].map(({ goal, checks, host, reaction }) => {
+    const goals = [...own, ...challenges].map(({ goal, checks, host, reaction }) => {
       const { planned, done, logged } = trackerStats({ goals: [goal], checks: { [goal.id]: checks } }, start, end);
       const state = day ? resolutionStatus(parseDate(day), goal, checks, today) : undefined;
       return { id: goal.id, host, start: goal.start, title: goal.title, state, planned, done, logged, kudos: reaction?.kudos ?? 0,
         liked: Boolean(reaction?.liked), earliestKudos: reaction?.earliest_kudos };
     });
+    const received = goals.filter(goal => goal.kudos);
+    if (received.length) {
+      const senders = new Map();
+      for (const { host, goal, username } of await receivedKudosSenders.all(owner, week, owner, week)) {
+        const key = JSON.stringify([host, goal]);
+        if (!senders.has(key)) senders.set(key, []);
+        senders.get(key).push(username);
+      }
+      for (const goal of received) {
+        goal.kudosSenders = senders.get(JSON.stringify([goal.host ?? null, goal.id])) ?? [];
+      }
+    }
+    return goals;
   }
 
   const receivedKudosSenders = db.prepare(`
@@ -469,31 +532,27 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     }
     if (!validWeek(week)) return error(400, 'Choose a valid week.');
     const { body } = await list(account);
+    const pictures = await db.prepare(`
+      SELECT account FROM memberships WHERE avatar IS NOT NULL AND (account = ? OR account IN (
+        SELECT CASE WHEN first_account = ? THEN second_account ELSE first_account END
+        FROM friendships WHERE accepted AND (first_account = ? OR second_account = ?)
+      ))
+    `).all(account, account, account, account);
+    const avatars = new Set(pictures.map(row => row.account));
     const activity = [];
     for (const { id, username } of body.friends) {
-      activity.push({ id, username, goals: await activityGoals(account, id, week, day, today) });
+      activity.push({ id, username, hasAvatar: avatars.has(id), goals: await activityGoals(account, id, week, day, today) });
     }
     const own = await activityGoals(account, account, week);
     const received = own.filter(goal => goal.kudos);
-    if (received.length) {
-      const senders = new Map();
-      for (const { host, goal, username } of await receivedKudosSenders.all(account, week, account, week)) {
-        const key = JSON.stringify([host, goal]);
-        if (!senders.has(key)) senders.set(key, []);
-        senders.get(key).push(username);
-      }
-      for (const goal of received) {
-        goal.kudosSenders = senders.get(JSON.stringify([goal.host ?? null, goal.id])) ?? [];
-      }
-    }
     const starts = [...activity.flatMap(friend => friend.goals).flatMap(goal => [goal.start, goal.earliestKudos]),
       ...own.map(goal => goal.earliestKudos)].filter(resolutionDate);
     const earliest = starts.reduce((first, day) => day < first ? day : first, week < firstActivityWeek ? week : firstActivityWeek);
     const ownLogged = own.reduce((sum, goal) => sum + goal.logged, 0);
-    return ok({ activity, received, ownLogged, earliest: dateKey(weekFor(parseDate(earliest))) });
+    return ok({ activity, received, ownLogged, self: { username: body.username, hasAvatar: avatars.has(account) }, earliest: dateKey(weekFor(parseDate(earliest))) });
   }
 
-  async function setKudos(account, { friend, goal, week, liked, host }) {
+  async function setKudos(account, { friend, goal, week, day, liked, host }) {
     if (!validWeek(week) || typeof goal !== 'string' || typeof liked !== 'boolean' ||
         (host !== undefined && (!Number.isSafeInteger(host) || host <= 0))) {
       return error(400, 'Choose a resolution and week.');
@@ -504,6 +563,15 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
           !(await shares.all(host, friend)).some(row => row.goal === goal && row.accepted))) ||
         !visibleTracker(await trackerFor(source)).goals.some(item => item?.id === goal && typeof item.title === 'string')) {
       return error(404, 'This resolution is no longer visible.');
+    }
+    if (liked) {
+      if (!resolutionDate(day) || dateKey(weekFor(parseDate(day))) !== week) {
+        return error(400, 'Choose a day in this week.');
+      }
+      const goals = await activityGoals(account, friend, week, day, day);
+      if (!goals.some(item => item.id === goal && item.host === host && item.state === 'done')) {
+        return error(400, 'Kudos are available after a check-in.');
+      }
     }
     if (host !== undefined) {
       if (liked) {
@@ -596,8 +664,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       return error(400, 'Choose a valid time zone.');
     }
     const tracker = await trackerFor(account);
-    const shared = new Set((await outgoingShares.all(account)).map(share => share.goal));
-    const hosted = tracker.goals.filter(goal => goal?.challenge || shared.has(goal?.id))
+    const outgoing = await outgoingShares.all(account);
+    const shared = new Set(outgoing.filter(share => share.accepted).map(share => share.goal));
+    const hosted = tracker.goals.filter(goal => shared.has(goal?.id))
       .map(goal => ({ owner: account, goal, checks: tracker.checks[goal.id] }));
     const { received } = await resolutionInvites(account, false, false);
     const challengeAwards = db.prepare('SELECT owner, goal, title, ended FROM challenge_medals WHERE account = ? ORDER BY ended DESC, title');
@@ -618,8 +687,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const progressMedals = checkInMedals([
       ...tracker.goals.filter(Boolean).map(goal => ({ goal, checks: tracker.checks[goal.id] })), ...received,
     ], today);
-    const outgoing = await outgoingShares.all(account);
-    if (outgoing.some(share => share.accepted)) progressMedals.add('host');
+    if (shared.size) progressMedals.add('host');
     const kudos = await db.prepare(`
       SELECT count(*) AS total FROM (
         SELECT owner AS friend FROM resolution_kudos WHERE sender = ?
@@ -707,7 +775,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     `).all(owner, goal, account);
     const peers = await Promise.all(rows.filter(row => row.accepted)
       .map(async ({ recipient, username }) => ({ username, checks: await challengeChecks(owner, recipient, goal) })));
-    return { peers, groupSize: rows.length + 2 };
+    return { peers, groupSize: peers.length + 2 };
   }
 
   async function setChallengeCheck(account, { owner, goal, day, checked }) {
@@ -835,11 +903,12 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
 
   async function deletePersonalResolution(account, goal) {
     if (typeof goal !== 'string') return error(400, 'Choose a resolution.');
-    if ((await sharesForGoal.all(account, goal)).length) {
+    if ((await sharesForGoal.all(account, goal)).some(row => row.accepted)) {
       return error(409, 'Use Leave shared resolution to remove a shared goal.');
     }
     const tracker = await trackerFor(account);
     if (!tracker.goals.some(item => item?.id === goal)) return ok({});
+    await db.prepare('DELETE FROM resolution_shares WHERE owner=? AND goal=? AND accepted=0').run(account, goal);
     return removePersonalResolution(account, goal, tracker);
   }
 
@@ -985,15 +1054,18 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const viewerName = (await profile.get(viewer))?.username;
     const canView = own || await canShare(viewer, id);
     const goals = [];
+    const completed = [];
     if (canView) {
       const tracker = await trackerFor(id);
       const current = resolutions(own ? tracker : visibleTracker(tracker));
       const { received } = await resolutionInvites(id, false, false);
       for (const goal of [...current, ...received.map(item => item.goal)]) {
         if (goal.start <= today && today <= goal.end) goals.push({ title: goal.title, category: goal.category });
+        if (own && goal.end && goal.end < today) completed.push({ title: goal.title, category: goal.category, end: goal.end });
       }
     }
-    return ok({ ...memberInfo, own, canView, goals, viewerName,
+    completed.sort((a, b) => b.end.localeCompare(a.end));
+    return ok({ ...memberInfo, own, canView, goals, completed, viewerName,
       followers: followers.map(row => row.username), following: following.map(row => row.username) });
   }
 
@@ -1019,6 +1091,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       return ok({});
     }
     if (action === 'create-group') return createGroup(account, data);
+    if (action === 'challenge-chat') return challengeChat(account, data);
     if (action === 'rename-group' || action === 'delete-group') {
       const id = data.friend;
       if (!Number.isSafeInteger(id) || id >= 0 || !await member.get(-id, account)) {

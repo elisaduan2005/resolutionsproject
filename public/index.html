@@ -9,8 +9,9 @@
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body class="welcoming">
-<section id="welcome" aria-labelledby="welcome-title">
+<body class="checking-session">
+<div id="session-loading" role="status"><span>Opening Resolve…</span> <a href="" hidden>Try again</a></div>
+<section id="welcome" hidden aria-labelledby="welcome-title">
   <div class="journal" aria-hidden="true">
     <i></i><b></b>
     <div class="cover">
@@ -269,13 +270,12 @@
   <p id="status" role="status"></p>
 </main>
 <div id="utility-layout" class="layout" hidden>
-  <nav class="utility-nav card" aria-label="Resolve pages">
-    <a href="#" class="back-link">← Back to planner</a>
-  </nav>
+  <a href="#" class="back-link">← Back to Resolve</a>
 <main id="about-page" class="utility-page" hidden>
   <h1 tabindex="-1">About Resolve</h1>
   <section class="card guide-intro">
     <p>Choose a goal, set a rhythm, and watch your flower grow as you follow through. Start small with something you can do today, like reading five pages.</p>
+    <button type="button" class="button outline" data-feedback>Give feedback</button>
     <button class="button primary" data-tour>Take a quick tour</button>
     <button class="button outline" data-guide-tab="check-in">Open Check-in</button>
   </section>
@@ -297,7 +297,7 @@
   <section class="card guide-more">
     <h2>More ways to use Resolve</h2>
     <details><summary>Accounts and privacy</summary><p>Guest changes stay in this browser. Sign in to use your account across devices. New personal resolutions are visible to friends by default. Turn on <b>Private</b> beside a resolution to hide it from your friends’ activity feed.</p></details>
-    <details><summary>Friends and shared resolutions</summary><p>Use the person-plus icon to choose a username and add friends by username or invite link. In <b>Friends</b>, see daily progress and give weekly kudos. Under <b>Check-in</b>, select <b>+</b> and invite friends to turn a resolution into a challenge. To invite more friends or cancel pending invitations, select the resolution and edit it. Find daily group progress in Friends.</p></details>
+    <details><summary>Friends and shared resolutions</summary><p>Use the person-plus icon to choose a username and add friends by username or invite link. In <b>Friends</b>, see daily progress and give weekly kudos for completed tasks. Under <b>Check-in</b>, select <b>+</b> and invite friends. Your resolution stays personal until a friend accepts. To invite more friends or cancel pending invitations, select the resolution and edit it. Find daily group progress in Friends.</p></details>
     <details><summary>Messages and groups</summary><p>Search for a friend in Messages or select the group icon beside search and choose at least two friends. Use the pencil or trash icon on your messages. Open the three-dot menu to rename or leave a group. Only its creator can delete it for everyone.</p></details>
     <details><summary>Medals, calendar, and settings</summary><p>Open the medal icon to see what you’ve earned and how to unlock more. Use <b>Google Calendar</b> to connect your calendar. The gear opens <a href="#settings">Settings</a>, where you can update your profile, choose a theme, or sign out.</p></details>
   </section>
@@ -331,6 +331,13 @@
           <label><input type="radio" name="theme" value="peach"><span class="swatch peach"></span>Peach</label>
         </fieldset>
     <p id="theme-status" role="status"></p>
+  </section>
+  <section class="card" id="feedback-inbox" hidden>
+    <h2>Feedback inbox</h2>
+    <p>Private to you · Newest first</p>
+    <div id="feedback-items"></div>
+    <p role="status" id="inbox-status"></p>
+    <button class="button outline" id="feedback-more" hidden>Show older feedback</button>
   </section>
   <section class="card" id="settings-actions" hidden>
     <h2>Account</h2>
@@ -391,15 +398,56 @@
 </main>
 </div>
 <main id="member-page" class="layout" aria-labelledby="member-title" hidden>
+  <a href="#" class="back-link">← Back to Resolve</a>
   <div class="member-heading">
     <h1 id="member-title" tabindex="-1">My profile</h1>
-    <a href="#" class="button outline">← Back to planner</a>
   </div>
   <p id="member-status" role="status"></p>
   <div id="member-content"></div>
 </main>
 
-<footer class="site-footer">© 2026 Elisa Duan. All rights reserved.</footer>
+<dialog id="feedback-dialog" class="compose-dialog" aria-labelledby="feedback-title">
+  <form id="feedback-form">
+    <div class="dialog-heading">
+      <h2 id="feedback-title">Give feedback</h2>
+      <button type="button" class="close" aria-label="Close">×</button>
+    </div>
+    <fieldset class="feedback-topics">
+      <legend>What’s on your mind?</legend>
+      <label><input type="radio" name="topic" value="Idea" checked>Idea</label>
+      <label><input type="radio" name="topic" value="Issue">Issue</label>
+      <label><input type="radio" name="topic" value="Other">Other</label>
+    </fieldset>
+    <label class="compose-field">Your feedback
+      <textarea name="message" required maxlength="2000" rows="4" placeholder="What would make Resolve better?" autofocus></textarea>
+    </label>
+    <label class="compose-field">Reply email <span>(optional)</span>
+      <input name="reply" type="email" maxlength="254" autocomplete="off" placeholder="you@example.com">
+    </label>
+    <p class="compose-note">Your account details stay private. Include an email only if you’d like a reply.</p>
+    <button type="submit" class="button primary">Send feedback</button>
+    <p id="feedback-result" role="status"></p>
+  </form>
+</dialog>
+<dialog id="challenge-chat" class="compose-dialog" aria-labelledby="challenge-chat-title">
+  <form id="challenge-chat-form">
+    <div class="dialog-heading">
+      <h2 id="challenge-chat-title">Message group</h2>
+      <button type="button" class="close" aria-label="Close">×</button>
+    </div>
+    <div class="chat-audience">
+      <strong id="challenge-chat-name"></strong>
+      <p id="challenge-chat-people"></p>
+    </div>
+    <label class="compose-field">Message
+      <textarea name="message" required maxlength="1000" rows="4" placeholder="Write to the group…" autofocus></textarea>
+    </label>
+    <p class="compose-note">Sending your first message creates a group chat in Messages.</p>
+    <button type="submit" class="button primary">Send</button>
+    <p id="challenge-chat-status" role="status"></p>
+  </form>
+</dialog>
+<footer class="site-footer"><button type="button" class="back-link" data-feedback hidden>Give feedback</button>© 2026 Elisa Duan. All rights reserved.</footer>
 <dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-copy">
   <div id="tour-highlight" aria-hidden="true"></div>
   <div id="tour-pointer" aria-hidden="true"></div>
@@ -508,6 +556,7 @@
     <div class="dialog-heading"><h2 id="account-heading">Sign in</h2><button type="button" class="close" aria-label="Close">×</button></div>
     <p id="account-invite-note" hidden>You’ve been invited to Resolve. Create an account or sign in to accept.</p>
     <p id="account-email" hidden></p>
+    <p id="link-google-note" hidden>Enter your Resolve password once to connect Google to your existing tracker. After that, either sign-in method works.</p>
     <div id="credentials">
       <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
       <label>Resolve password<input name="password" type="password" minlength="8" maxlength="128" required></label>

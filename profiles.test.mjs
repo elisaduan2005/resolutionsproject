@@ -22,6 +22,7 @@ test('profiles separate following from friendship and respect private and inacti
   }));
   await db.prepare('UPDATE accounts SET tracker=? WHERE id=2').run(JSON.stringify({ goals, checks:{} }));
   assert.equal((await view(2)).goals.length, 2);
+  assert.deepEqual((await view(2)).completed.map(goal => goal.title), ['ended']);
   const follow = value => friends.update(1, 'follow', {username:'mira',follow:value});
   await follow(true);
   await follow(true);
@@ -30,6 +31,7 @@ test('profiles separate following from friendship and respect private and inacti
   assert.deepEqual((await view(1,'mira')).goals, []);
   await db.exec('INSERT INTO friendships VALUES(1,2,1,1)');
   assert.deepEqual((await view(1,'mira')).goals.map(goal => goal.title), ['visible']);
+  assert.deepEqual((await view(1,'mira')).completed, []);
   await follow(false);
   assert.deepEqual((await view(2)).followers, []);
   assert.equal((await view(1,'mira')).goals.length, 1);

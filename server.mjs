@@ -15,7 +15,7 @@ const onRender = process.env.RENDER === 'true';
 const googleEnabled = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
 const requireHttps = onRender || process.env.COOKIE_SECURE === '1';
 const googleRedirect = googleEnabled
-  ? oauthRedirect(GOOGLE_REDIRECT_URI || 'http://localhost:3000/auth/google/callback', requireHttps).href
+  ? oauthRedirect(GOOGLE_REDIRECT_URI || new URL('/auth/google/callback', process.env.RENDER_EXTERNAL_URL || 'http://localhost:3000').href, requireHttps).href
   : '';
 const secure = requireHttps || googleRedirect.startsWith('https:');
 const securityHeaders = browserHeaders(secure);
@@ -35,7 +35,17 @@ const db = openDatabase(resolve(dataDir, 'tracker.sqlite'), { url, authToken });
 await db.exec(`
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, email TEXT UNIQUE, salt TEXT, password TEXT, tracker TEXT DEFAULT '{"goals":[],"checks":{}}', theme TEXT NOT NULL DEFAULT 'white');
+  CREATE TABLE IF NOT EXISTS feedback_owner (
+    account INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY, message TEXT NOT NULL, reply TEXT, created INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS google_accounts (subject TEXT PRIMARY KEY, account INTEGER UNIQUE REFERENCES accounts(id));
+  CREATE TABLE IF NOT EXISTS google_links (
+    token TEXT PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    email TEXT NOT NULL, subject TEXT NOT NULL, expires INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS google_flows (state TEXT PRIMARY KEY, verifier TEXT, expires INTEGER, session TEXT);
   CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, account INTEGER REFERENCES accounts(id), expires INTEGER);
   CREATE TABLE IF NOT EXISTS calendar_flows (state TEXT PRIMARY KEY, verifier TEXT, expires INTEGER, session TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT 'read');
@@ -64,10 +74,15 @@ const notificationEmail = await createNotificationEmail(db, {
   from: process.env.RESOLVE_EMAIL_FROM,
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
-const friendActions = new Set(['follow', 'avatar', 'create-group', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
-const assets = new Map([['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+const friendActions = new Set(['follow', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
+const assets = new Map([['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
-const accountSession = account => ({ email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
+const feedbackLimit = createRateLimiter(15 * 60_000);
+const ownsInbox = async id => Boolean(await db.prepare('SELECT 1 FROM feedback_owner WHERE account=?').get(id));
+const accountSession = async account => ({
+  feedbackOwner: await ownsInbox(account.id),
+  hasAvatar: Boolean((await db.prepare('SELECT avatar IS NOT NULL AS present FROM memberships WHERE account=?').get(account.id))?.present),
+  email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
 const hash = value => createHash('sha256').update(value).digest('hex');
 const lifetime = 60 * 60 * 24 * 30;
 const cookiePrefix = secure ? '__Host-' : '';
@@ -112,12 +127,17 @@ const calendarSync = await createCalendarSync(db, { exchangeGoogleToken, openCal
 const activeAccount = async token => (await db.prepare('SELECT account FROM sessions WHERE token = ? AND expires > ?').get(token, Date.now()))?.account;
 const matchesAccount = (req, account) => account && encodeURIComponent(account.email) === req.headers['x-resolve-account'];
 
-async function startSession(user, previousSession) {
+async function startSession(user, previousSession, linkToken) {
   const token = randomBytes(32).toString('hex');
   return db.transaction(async () => {
     const current = await db.prepare('SELECT 1 FROM accounts WHERE id = ? AND email = ? AND password IS ?')
       .get(user.id, user.email, user.password);
     if (!current) return;
+    if (linkToken) {
+      const link = await db.prepare('DELETE FROM google_links WHERE token=? AND account=? AND email=? AND expires>? RETURNING subject')
+        .get(hash(linkToken), user.id, user.email, Date.now());
+      if (!link || !(await db.prepare('INSERT INTO google_accounts VALUES (?, ?) ON CONFLICT DO NOTHING').run(link.subject, user.id)).changes) return;
+    }
     await db.prepare('DELETE FROM sessions WHERE expires <= ? OR token = ?').run(Date.now(), previousSession || '');
     await db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(hash(token), user.id, Date.now() + lifetime * 1000);
     return sessionCookie(token, lifetime);
@@ -131,7 +151,9 @@ async function clearOAuthFlows(req) {
     if (purpose === 'login') await db.prepare('DELETE FROM google_flows WHERE state = ?').run(hash(state));
     else await db.prepare('DELETE FROM calendar_flows WHERE state = ? AND purpose = ?').run(hash(state), purpose);
   }
-  return oauthPurposes.map(purpose => googleCookie(purpose, '', 0));
+  const pending = hexCookie(req, oauthCookieName('link'));
+  if (pending) await db.prepare('DELETE FROM google_links WHERE token=?').run(hash(pending));
+  return [...oauthPurposes, 'link'].map(purpose => googleCookie(purpose, '', 0));
 }
 
 async function deleteAccount(req, account, token) {
@@ -257,14 +279,23 @@ async function googleAuth(req, res, url, previousToken) {
     });
     if (!profileReply.ok) return failure();
     const profile = await profileReply.json();
-    if (profile.email_verified !== true || typeof profile.email !== 'string' || typeof profile.sub !== 'string') return failure();
+    if (profile.email_verified !== true || typeof profile.email !== 'string' || typeof profile.sub !== 'string' || !profile.sub) return failure();
     if (flow.expires <= Date.now() || (flow.session && !await activeAccount(flow.session)) ||
         !(await db.prepare('DELETE FROM google_flows WHERE state = ?').run(key)).changes) return failure();
     const email = profile.email.toLowerCase();
     let user = await db.prepare('SELECT accounts.* FROM google_accounts JOIN accounts ON accounts.id = google_accounts.account WHERE subject = ?').get(profile.sub);
     if (!user) {
-      if (await db.prepare('SELECT id FROM accounts WHERE email = ?').get(email)) {
-        return redirect(res, '/?googleError=existing', [cleared]);
+      const existing = await db.prepare('SELECT id, password FROM accounts WHERE email = ?').get(email);
+      if (existing) {
+        if (!existing.password || await db.prepare('SELECT 1 FROM google_accounts WHERE account=?').get(existing.id)) {
+          return redirect(res, '/?googleError=other', [cleared]);
+        }
+        // Prove control of both credentials before attaching a new sign-in method.
+        const link = randomBytes(32).toString('hex');
+        await db.prepare('DELETE FROM google_links WHERE expires<=?').run(Date.now());
+        await db.prepare('INSERT INTO google_links VALUES (?, ?, ?, ?, ?)')
+          .run(hash(link), existing.id, email, profile.sub, Date.now() + 600_000);
+        return redirect(res, '/?linkGoogle=1', [cleared, googleCookie('link', link, 600)]);
       }
       user = await db.transaction(async () => {
         const account = await db.prepare('INSERT INTO accounts (email) VALUES (?) RETURNING *').get(email);
@@ -455,8 +486,24 @@ createServer(async (req, res) => {
         passwordRequired: Boolean(account.password),
       });
     }
+    if (req.method === 'GET' && path === '/api/feedback') {
+      if (!matchesAccount(req, account) || !await ownsInbox(account.id)) return json(res, 403, { error: 'Private inbox.' });
+      const before = Number(new URL(req.url, 'http://localhost').searchParams.get('before') || Number.MAX_SAFE_INTEGER);
+      if (!Number.isSafeInteger(before) || before < 1) return json(res, 400, { error: 'Invalid page.' });
+      const rows = await db.prepare('SELECT id, message, reply, created FROM feedback WHERE id < ? ORDER BY id DESC LIMIT 21').all(before);
+      return json(res, 200, { entries: rows.slice(0, 20), more: rows.length > 20 });
+    }
     if (req.method === 'GET' && path === '/api/session') {
-      return json(res, 200, { googleEnabled, ...(account ? accountSession(account) : {}) });
+      if (account) {
+        const now = Date.now();
+        const renewed = await db.prepare('UPDATE sessions SET expires=? WHERE token=? AND expires>?')
+          .run(now + lifetime * 1000, hash(token), now);
+        if (renewed.changes) return json(res, 200, { googleEnabled, ...await accountSession(account) },
+          { 'Set-Cookie': sessionCookie(token, lifetime) });
+      }
+      const pending = hexCookie(req, oauthCookieName('link'));
+      const link = pending && await db.prepare('SELECT email FROM google_links WHERE token=? AND expires>?').get(hash(pending), Date.now());
+      return json(res, 200, { googleEnabled, linkEmail: link?.email });
     }
     if (req.method === 'GET' && path === '/api/calendar/sync') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in again to manage calendar sync.' });
@@ -474,7 +521,7 @@ createServer(async (req, res) => {
       return await calendarEvents(res, account, hash(token), new Date(start).toISOString(), new Date(end).toISOString());
     }
     if (req.method !== 'POST' || (!friendActions.has(friendAction) &&
-        !['/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/profile', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
+        !['/api/feedback', '/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/profile', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
       return json(res, 404, { error: 'Page not found.' });
     }
     if (!sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Resolve to make this change.' });
@@ -489,6 +536,19 @@ createServer(async (req, res) => {
     let data;
     try { data = JSON.parse(body); } catch { return json(res, 400, { error: 'Invalid request.' }); }
     if (!data || typeof data !== 'object') return json(res, 400, { error: 'Invalid request.' });
+    if (path === '/api/feedback') {
+      if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in again to send feedback.' });
+      const message = typeof data.message === 'string' ? data.message.trim() : '';
+      const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
+      if (!message || message.length > 2000) return json(res, 400, { error: 'Enter 1–2,000 characters.' });
+      if (reply && (reply.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(reply))) {
+        return json(res, 400, { error: 'Check your reply email or leave it blank.' });
+      }
+      if (feedbackLimit.consume(account.id, 5)) return json(res, 429, { error: 'Please wait 15 minutes before sending more feedback.' });
+      const topic = ['Idea', 'Issue', 'Other'].includes(data.topic) ? data.topic : '';
+      await db.prepare('INSERT INTO feedback(message, reply, created) VALUES (?, ?, ?)').run(topic ? '[' + topic + '] ' + message : message, reply || null, Date.now());
+      return json(res, 201, {});
+    }
     if (friendActions.has(friendAction)) {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in again to manage friends.' });
       const { status, body } = await db.transaction(async () => {
@@ -622,9 +682,12 @@ createServer(async (req, res) => {
       }
       identities.clear(hash(email));
     }
-    const cookie = await startSession(user, token && hash(token));
+    const linking = !register && data.linkGoogle === true;
+    const linkToken = linking && hexCookie(req, oauthCookieName('link'));
+    const cookie = (!linking || linkToken) && await startSession(user, token && hash(token), linkToken);
+    if (linking && !cookie) return json(res, 409, { error: 'Google linking expired or changed. Start Google sign-in again.' });
     if (!cookie) return json(res, 401, { error: 'This account is no longer available.' });
-    return json(res, 200, accountSession(user), { 'Set-Cookie': [cookie, ...(await clearOAuthFlows(req))] });
+    return json(res, 200, await accountSession(user), { 'Set-Cookie': [cookie, ...(await clearOAuthFlows(req))] });
   } catch (error) {
     console.error(error);
     return json(res, 500, { error: 'Something went wrong. Please try again.' });

@@ -1,8 +1,10 @@
+import { tourData } from './tour-data.js';
 import { setupProfiles, linkHandles, handleLink } from './profiles.js';
 import { addDays, checkInCount, dateKey, endDate, occurrenceKey, parseDate, resolutionStatus, setCheckInCount, weekFor } from './schedule.js';
 import { createFriendsUI } from './friends.js';
 import { medals as medalCatalog } from './medals.js';
 
+const sampleApi = location.search === '?tour=1' ? tourData(new Date()) : null;
 const get = id => document.getElementById(id);
 const showMember = setupProfiles({ get, api, accountHeader, element, pendingSaves: () => saveQueue });
 const goalForm = get('goal-form');
@@ -45,7 +47,7 @@ let plannerTab = calendarReturn.has('calendar') || calendarReturn.has('calendarE
 let chatLink = location.hash.match(/^#chat(?:=([1-9]\d*))?$/);
 if (chatLink || location.hash === '#friends') plannerTab = 'chat';
 try {
-  const savedLink = sessionStorage.getItem('resolve-open-friend-tab');
+  const savedLink = !sampleApi && sessionStorage.getItem('resolve-open-friend-tab');
   if (savedLink) {
     sessionStorage.removeItem('resolve-open-friend-tab');
     chatLink ||= savedLink.match(/^#chat(?:=([1-9]\d*))?$/);
@@ -71,6 +73,7 @@ let challengeCheckQueue = Promise.resolve();
 let queuedChallengeChecks = 0;
 
 async function api(path, data, headers = {}) {
+  if (sampleApi) return sampleApi(path);
   const options = data === undefined ? { headers } : {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   };
@@ -128,9 +131,13 @@ function repeatLabel(goal) {
   return repeatLabels[repeat];
 }
 
+function acceptedGoals() {
+  return new Set(weeklyShares.outgoing.filter(share => share.accepted).map(share => share.goal));
+}
+
 function personalResolutions() {
-  const shared = new Set(weeklyShares.outgoing.map(share => share.goal));
-  return tracker.goals.filter(goal => goal && !goal.challenge && !shared.has(goal.id));
+  const shared = acceptedGoals();
+  return tracker.goals.filter(goal => goal && !shared.has(goal.id));
 }
 
 const historyLabels = {
@@ -142,9 +149,9 @@ historyFilter.onchange = () => render();
 
 function dailyGoals(date) {
   const day = dateKey(date);
-  const shared = new Set(weeklyShares.outgoing.map(item => item.goal));
+  const shared = acceptedGoals();
   const own = tracker.goals.filter(goal => goal &&
-    ((!goal.challenge && !shared.has(goal.id)) || endDate(goal) >= day));
+    (!shared.has(goal.id) || endDate(goal) >= day));
   const joined = weeklyShares.received.map(item => item.goal).filter(goal => endDate(goal) >= day);
   return [...own, ...joined];
 }
@@ -355,7 +362,7 @@ function render() {
     return;
   }
   if (!daily) return;
-  const goals = dailyGoals(day);
+  const goals = dailyGoals(day).filter(goal => endDate(goal) >= todayKey);
 
   {
     const progress = daySummary(day, goals);
@@ -443,7 +450,6 @@ function render() {
     const end = endDate(goal);
     const countdown = resolutionCountdown(end);
     if (countdown) {
-      countdown.classList.toggle('ended', end < todayKey);
       summary.append(countdown);
     }
     heading.append(summary);
@@ -568,17 +574,17 @@ function saveJoinedCheck(input, owner, goal, day) {
 function sharedChallenges() {
   const own = new Map();
   for (const share of weeklyShares.outgoing) {
+    if (!share.accepted) continue;
     if (!own.has(share.goal)) own.set(share.goal, []);
     own.get(share.goal).push(share);
   }
   return [
-    ...tracker.goals.filter(goal => goal?.challenge || own.has(goal?.id)).map(goal => ({
+    ...tracker.goals.filter(goal => own.has(goal?.id)).map(goal => ({
       goal, checks: tracker.checks[goal.id],
-      peers: own.get(goal.id)?.filter(share => share.accepted) || [],
-      pending: own.get(goal.id)?.filter(share => !share.accepted) || [],
+      peers: own.get(goal.id),
     })),
-    ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks, peers = [], groupSize }) => ({
-      goal, owner, checks, peers: [{ username, checks: hostChecks }, ...peers], pending: [], groupSize,
+    ...weeklyShares.received.map(({ goal, owner, username, checks, hostChecks, peers = [] }) => ({
+      goal, owner, checks, peers: [{ username, checks: hostChecks }, ...peers],
     })),
   ];
 }
@@ -728,7 +734,7 @@ function setupTour() {
     { tab: 'other-views', target: '#view-switch', title: 'See how far you’ve come',
       copy: 'In Progress, switch between Week, Month and Year. Pick a date to see that day’s tasks, or filter by one resolution.' },
     { tab: 'activity', target: '#add-friend', title: 'Cheer on your friends',
-      copy: 'Use the person-plus icon to add a friend by username or invite link. In Friends, tap ♡ Kudos beside a shared resolution to cheer them on.' },
+      copy: 'Use the person-plus icon to add a friend by username or invite link. In Friends, tap ♡ Kudos beside a completed resolution to cheer them on.' },
     { tab: 'chat', target: '.chat-tools', title: 'Stay in touch',
       copy: 'Search Messages for a friend and tap Chat. For a group, tap the people icon, give the group a name and choose at least two friends.' },
     { page: '#medals', target: '#medal-filter', title: 'Celebrate little wins',
@@ -809,21 +815,12 @@ function setupTour() {
     if (tab && plannerTab !== tab) get(tab + '-tab').click();
     void showPage(page);
   }
-  function cleanup() {
-    observer.disconnect();
-    window.removeEventListener('resize', place);
-    hideEditor();
-    if (plannerTab !== 'check-in') get('check-in-tab').click();
-    void showPage();
-    window.scrollTo(0, 0);
-  }
-  tour.addEventListener('close', cleanup);
-  window.addEventListener('hashchange', () => { if (tour.open) tour.close(); });
+  tour.addEventListener('close', () => location.replace('/'));
   function display(index) {
     step = index;
     art.forEach((item, i) => { item.hidden = i !== step; });
     dots.forEach((dot, i) => dot.classList.toggle('active', i === step));
-    get('tour-step').textContent = 'Resolve tour  ·  ' + (step + 1) + ' of ' + steps.length;
+    get('tour-step').textContent = 'Sample tour  ·  ' + (step + 1) + ' of ' + steps.length;
     get('tour-title').textContent = steps[step].title;
     get('tour-copy').textContent = steps[step].copy;
     get('tour-back').textContent = step ? '← Back' : 'Skip';
@@ -834,6 +831,7 @@ function setupTour() {
     if (step === 1) {
       editor.classList.add('tour-editor');
       openGoal();
+      goalForm.elements.title.value = 'Read five pages';
     }
     card.scrollTop = 0;
     place();
@@ -850,19 +848,20 @@ function setupTour() {
     if (step < steps.length - 1) return display(step + 1);
     tour.close();
   };
-  document.addEventListener('click', event => {
-    if (!event.target.closest('[data-tour]') || !email) return;
-    check.setAttribute('aria-pressed', 'false');
-    for (const swatch of tour.querySelectorAll('.swatch')) {
-      swatch.classList.toggle('selected', swatch.classList.contains(document.documentElement.dataset.theme));
-    }
-    if (location.hash) history.pushState(null, '', location.pathname + location.search);
+  return () => {
+    tour.querySelector('.swatch.pink').classList.add('selected');
+    document.querySelector('.site-footer').hidden = true;
     tour.showModal();
     window.addEventListener('resize', place);
     display(0);
-  });
+  };
 }
-setupTour();
+const startTour = sampleApi && setupTour();
+document.addEventListener('click', async event => {
+  if (!event.target.closest('[data-tour]') || !email || sampleApi) return;
+  await saveQueue;
+  location.assign('/?tour=1');
+});
 
 function syncEnd() {
   const { start, end, duration } = goalForm.elements;
@@ -906,12 +905,13 @@ async function showInviteChoices() {
       checkbox.type = 'checkbox';
       checkbox.name = 'friend';
       checkbox.value = friend.id;
-      checkbox.defaultChecked = Boolean(share);
+      checkbox.defaultChecked = Boolean(share) || (sampleApi && friend.id === 1);
       checkbox.disabled = Boolean(share?.accepted);
       label.append(checkbox, element('span', '', '@' + friend.username));
       if (share) label.append(element('small', '', share.accepted ? 'Joined' : 'Invited'));
       choices.append(label);
     }
+    if (sampleApi) get('goal-submit').textContent = 'Save and invite';
   } catch {
     if (inviteRequest !== request) return;
     const retry = element('button', 'button outline', 'Retry loading friends');
@@ -1030,8 +1030,7 @@ goalForm.onsubmit = async event => {
   render();
 };
 function editingChallenge() {
-  return challengeOwner !== undefined || tracker.goals.some(goal => goal?.id === editingId && goal.challenge) ||
-    weeklyShares.outgoing.some(share => share.goal === editingId);
+  return challengeOwner !== undefined || acceptedGoals().has(editingId);
 }
 
 function updateGoalRemovalLabel() {
@@ -1089,7 +1088,10 @@ get('delete').onclick = async () => {
   const leavePrompt = owner === undefined
     ? 'Leave this challenge? Pending invitations will be canceled and participants will keep personal copies.'
     : 'Leave this challenge?';
-  if (!confirm(shared ? leavePrompt : 'Delete this resolution and its check-ins?')) return;
+  const deletePrompt = weeklyShares.outgoing.some(share => share.goal === id)
+    ? 'Delete this resolution and its check-ins and cancel pending invitations?'
+    : 'Delete this resolution and its check-ins?';
+  if (!confirm(shared ? leavePrompt : deletePrompt)) return;
   const keep = shared ? await chooseResolutionCopy() : undefined;
   if (shared && keep === undefined) return;
   const account = email;
@@ -1107,6 +1109,7 @@ get('delete').onclick = async () => {
         await saveQueue;
         if (account !== email) return;
         await api('friends/delete-resolution', { goal: id }, headers);
+        if (account === email) void refreshWeeklyShares(true);
         if (account !== email) return;
       }
       removeGoalFromTracker(id);
@@ -1275,13 +1278,16 @@ function setupAccount(mode) {
   get('account-error').textContent = '';
   const signedIn = Boolean(email);
   const creating = mode === 'register';
-  const heading = signedIn ? 'My account' : creating ? 'Create account' : 'Sign in';
+  const linking = mode === 'link';
+  get('link-google-note').hidden = !linking;
+  accountForm.elements.email.readOnly = linking;
+  const heading = linking ? 'Connect Google' : signedIn ? 'My account' : creating ? 'Create account' : 'Sign in';
   get('account-heading').textContent = heading;
   get('account-email').hidden = !signedIn;
   get('account-email').textContent = email;
   get('account-invite-note').hidden = signedIn || !friendsUI.hasInvite();
   get('credentials').hidden = signedIn;
-  get('google-signup').hidden = signedIn;
+  get('google-signup').hidden = signedIn || linking;
   get('google-note').hidden = googleEnabled;
   const googleButton = get('google-signup').querySelector('a');
   googleButton.setAttribute('aria-disabled', String(!googleEnabled));
@@ -1290,7 +1296,7 @@ function setupAccount(mode) {
   accountForm.elements.email.disabled = signedIn;
   accountForm.elements.password.disabled = signedIn;
   accountForm.elements.password.autocomplete = creating ? 'new-password' : 'current-password';
-  get('switch-mode').hidden = signedIn;
+  get('switch-mode').hidden = signedIn || linking;
   get('switch-mode').textContent = creating ? 'Sign in instead' : 'Create account';
   get('account-submit').textContent = signedIn ? 'Sign out' : heading;
 }
@@ -1309,7 +1315,69 @@ get('google-signup').querySelector('a').onclick = () => {
   const link = plannerTab === 'chat' ? chatLink?.[0] || '#chat' : '#friend-resolutions';
   try { sessionStorage.setItem('resolve-open-friend-tab', link); } catch {}
 };
+const feedbackForm = get('feedback-form');
+const feedbackDialog = get('feedback-dialog');
+const inbox = get('feedback-inbox');
+const feedbackItems = get('feedback-items');
+let feedbackRequest;
+for (const button of document.querySelectorAll('[data-feedback]')) {
+  button.onclick = () => {
+    get('feedback-result').textContent = '';
+    feedbackDialog.showModal();
+  };
+}
+feedbackForm.onsubmit = async event => {
+  event.preventDefault();
+  const submit = feedbackForm.querySelector('[type=submit]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  const result = get('feedback-result');
+  result.textContent = 'Sending…';
+  try {
+    await api('feedback', Object.fromEntries(new FormData(feedbackForm)), accountHeader());
+    feedbackForm.reset();
+    result.textContent = 'Thanks! Your feedback was sent.';
+    if (!inbox.hidden && location.hash === '#settings') void loadFeedback();
+  } catch (error) {
+    result.textContent = error.message;
+  } finally { submit.disabled = false; }
+};
+async function loadFeedback(before) {
+  const request = feedbackRequest = Symbol();
+  if (!before) feedbackItems.replaceChildren();
+  const status = get('inbox-status');
+  const more = get('feedback-more');
+  more.hidden = true;
+  status.textContent = 'Loading feedback…';
+  try {
+    const page = await api('feedback' + (before ? '?before=' + before : ''), undefined, accountHeader());
+    if (request !== feedbackRequest) return;
+    for (const entry of page.entries) {
+      const item = element('article');
+      item.append(element('time', '', new Date(entry.created).toLocaleString()), element('p', '', entry.message));
+      if (entry.reply) {
+        const link = element('a', '', entry.reply);
+        link.href = 'mailto:' + encodeURIComponent(entry.reply).replace('%40', '@');
+        item.append(link);
+      }
+      feedbackItems.append(item);
+    }
+    status.textContent = feedbackItems.childElementCount ? '' : 'No feedback yet.';
+    more.hidden = !page.more;
+    more.onclick = () => loadFeedback(page.entries.at(-1).id);
+  } catch (error) {
+    if (request === feedbackRequest) status.textContent = error.message;
+  }
+}
+
 function applySession(session) {
+  chatPreview = undefined;
+  challengeDialog.close();
+  feedbackRequest = undefined;
+  feedbackItems.replaceChildren();
+  feedbackForm.reset();
+  inbox.hidden = !session.feedbackOwner;
+  document.querySelector('.site-footer [data-feedback]').hidden = !session.email || Boolean(sampleApi);
   clearTimeout(medalRefreshTimer);
   medalQueue = Promise.resolve();
   drawMedalCollection();
@@ -1319,7 +1387,9 @@ function applySession(session) {
   queuedChallengeChecks = 0;
   email = session.email || '';
   get('my-profile').hidden = !email;
+  get('my-profile').classList.toggle('needs-picture', Boolean(email && !session.hasAvatar));
   document.body.classList.toggle('welcoming', !email);
+  get('welcome').hidden = Boolean(email);
   tracker = session.tracker || { goals: [], checks: {} };
   weeklyShares = emptyWeeklyShares;
   weeklySharesReady = false;
@@ -1357,13 +1427,6 @@ function updatePasswordField() {
 fields.email.oninput = updatePasswordField;
 
 const utilityLinks = [...document.querySelectorAll('.header-actions a[href^="#"]')];
-for (const link of utilityLinks) {
-  const item = link.cloneNode(true);
-  item.removeAttribute('id');
-  item.removeAttribute('class');
-  item.append(document.createTextNode(link.title));
-  document.querySelector('.utility-nav').append(item);
-}
 get('friend-login').onclick = () => openAccount();
 
 async function showPage(hash = location.hash) {
@@ -1379,11 +1442,8 @@ async function showPage(hash = location.hash) {
   for (const link of utilityLinks) {
     const page = get(link.hash.slice(1) + '-page');
     page.hidden = link !== current;
-    const navLink = document.querySelector('.utility-nav a[href="' + link.hash + '"]');
-    for (const target of [link, navLink]) {
-      if (link === current) target.setAttribute('aria-current', 'page');
-      else target.removeAttribute('aria-current');
-    }
+    if (link === current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
     if (!page.hidden) page.querySelector('h1').focus({ preventScroll: true });
   }
   document.title = member ? (member[1] ? '@' + member[1] : 'My profile') + ' · Resolve' : current ? current.title + ' · Resolve' : 'Resolve';
@@ -1394,7 +1454,8 @@ async function showPage(hash = location.hash) {
   get('settings-actions').hidden = !email;
   profileForm.hidden = true;
   profileForm.reset();
-  if (!settings || get('tour').open) return;
+  if (!settings) return;
+  if (!inbox.hidden) void loadFeedback();
   get('settings-error').textContent = '';
   get('profile-status').textContent = email ? 'Loading profile…' : '';
   if (!email) return;
@@ -1475,7 +1536,9 @@ accountForm.onsubmit = async event => {
   try {
     const credentials = Object.fromEntries(new FormData(accountForm));
     await saveQueue;
-    applySession(await (email ? api('logout', {}) : api(accountMode, credentials)));
+    const linking = accountMode === 'link';
+    if (linking) credentials.linkGoogle = true;
+    applySession(await (email ? api('logout', {}) : api(linking ? 'login' : accountMode, credentials)));
     accountForm.reset();
     get('account-dialog').close();
     if (email) void friendsUI.promptInvite();
@@ -1577,6 +1640,7 @@ function celebrateKudos(account, { kudos, week }) {
 }
 
 function showNotifications(account, result) {
+  if (sampleApi) return;
   celebrateKudos(account, result);
   const storageKey = 'resolve-seen-notifications:' + account;
   if (notificationAccount !== account) {
@@ -1682,17 +1746,26 @@ function showActivity(visible) {
   if (account) void refreshActivity();
 }
 
-function progressRing(done, total) {
+function progressRing(done, total, person) {
   const percent = total ? Math.round(done / total * 100) : 0;
   const ring = element('div', 'progress-ring');
   ring.style.setProperty('--completion', percent + '%');
   ring.classList.toggle('full', total > 0 && done === total);
-  ring.append(element('strong', '', total ? percent + '%' : '–'));
+  const center = element('strong', '', person ? person.username?.[0]?.toUpperCase() || '✿' : total ? percent + '%' : '–');
+  if (person?.hasAvatar) {
+    const photo = element('img');
+    photo.alt = '';
+    photo.src = '/api/friends/avatar?username=' + encodeURIComponent(person.username || '');
+    photo.onerror = () => photo.remove();
+    center.append(photo);
+  }
+  ring.append(center);
+  if (person && total) ring.title = percent + '% complete';
   ring.setAttribute('aria-hidden', 'true');
   return ring;
 }
 
-function kudosButton(friend, goal, week) {
+function kudosButton(friend, goal, week, day) {
   const button = element('button', 'activity-kudos');
   button.type = 'button';
   button.title = 'Weekly kudos for ' + goal.title;
@@ -1711,7 +1784,7 @@ function kudosButton(friend, goal, week) {
     status.textContent = '';
     try {
       const liked = button.getAttribute('aria-pressed') !== 'true';
-      const result = await api('friends/kudos', { friend, goal: goal.id, host: goal.host, week, liked }, accountHeader());
+      const result = await api('friends/kudos', { friend, goal: goal.id, host: goal.host, week, day, liked }, accountHeader());
       if (writes !== kudosWrites) return;
       update(result);
       if (liked) scheduleMedalRefresh();
@@ -1746,8 +1819,8 @@ function friendDay(goals) {
 }
 
 function renderLeaderboard(activity, own, date) {
-  const entries = [{ ...own, self: true }, ...activity.map(({ username, goals }) =>
-    ({ username, ...friendDay(goals) }))];
+  const entries = [{ ...own, self: true }, ...activity.map(({ username, goals, hasAvatar }) =>
+    ({ username, hasAvatar, ...friendDay(goals) }))];
   const score = entry => entry.planned ? entry.done / entry.planned : -1;
   entries.sort((a, b) => score(b) - score(a));
   let rank = 0;
@@ -1766,7 +1839,9 @@ function renderLeaderboard(activity, own, date) {
     details.append(name, element('small', '', planned ? done + ' of ' + planned + ' complete' : 'Nothing due'));
     const percent = element('strong', 'leader-score', planned ? Math.round(100 * score(entry)) + '%' : '');
     if (planned && done === planned) percent.classList.add('complete');
-    row.append(place, details, percent);
+    const portrait = progressRing(done, planned, entry);
+    if (planned) portrait.append(place);
+    row.append(portrait, details, percent);
     return row;
   });
   get('leader-date').textContent = dateKey(date) === todayKey ? 'Today' : rangeFormat.format(date);
@@ -1774,13 +1849,26 @@ function renderLeaderboard(activity, own, date) {
   get('leaderboard').hidden = false;
 }
 
+function quickMessages(id, username) {
+  const group = element('div', 'quick-dms');
+  group.append(element('span', '', 'Draft a DM to @' + username));
+  for (const body of ['Lock in 🔒', 'Do ur task 👀', 'Good job on ur task 🙌', 'You got this!']) {
+    const button = element('button', '', body);
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Draft a DM to @' + username + ' — ' + body);
+    button.onclick = () => friendsUI.openChat(id, body);
+    group.append(button);
+  }
+  return group;
+}
+
 function activitySections(activity, received, week, day) {
-  const sections = activity.map(({ id, username, goals }) => {
+  const sections = activity.map(({ id, username, goals, hasAvatar }) => {
     const { due, done } = friendDay(goals);
     const section = element('section', 'activity-card');
     const header = element('div', 'friend-progress');
     const heading = element('div');
-    const count = due.length ? done + ' of ' + due.length + ' complete' : goals.length ? 'Nothing due this day' : 'No shared resolutions';
+    const count = due.length ? done + ' of ' + due.length + ' complete · ' + Math.round(100 * done / due.length) + '%' : goals.length ? 'Nothing due this day' : 'No shared resolutions';
     heading.append(linkHandles(element('h3', '', '@' + username)), element('p', '', count));
     const chat = element('button', 'activity-chat');
     chat.type = 'button';
@@ -1788,8 +1876,8 @@ function activitySections(activity, received, week, day) {
     chat.setAttribute('aria-label', chat.title);
     chat.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" aria-hidden="true"><path d="M21 11a9 8 0 0 1-9 8 10 10 0 0 1-4-.8L3 21l1.4-5.4A9 8 0 1 1 21 11Z"/><path d="M8 11h1m2.5 0h1m2.5 0h1"/></svg>';
     chat.onclick = () => friendsUI.openChat(id);
-    header.append(progressRing(done, due.length), heading, chat);
-    section.append(header);
+    header.append(progressRing(done, due.length, { username, hasAvatar }), heading, chat);
+    section.append(header, quickMessages(id, username));
     if (!goals.length) return section;
     const list = element('ul', 'friends-list');
     list.setAttribute('aria-label', '@' + username + '’s resolutions');
@@ -1797,10 +1885,15 @@ function activitySections(activity, received, week, day) {
       const row = element('li', 'activity-resolution');
       const title = element('strong', '', goal.title);
       if (goal.state === 'off') title.append(element('small', 'activity-off', 'Not scheduled for this day'));
-      row.append(statusMark(goal.state), title, kudosButton(id, goal, week));
+      row.append(statusMark(goal.state), title);
+      if (goal.state === 'done') row.append(kudosButton(id, goal, week, day));
+      if (goal.kudosSenders?.length) {
+        const names = new Intl.ListFormat('en').format(goal.kudosSenders.map(name => '@' + name));
+        row.append(linkHandles(element('p', 'kudos-credit', '♥ ' + names + ' gave kudos to @' + username)));
+      }
       list.append(row);
     }
-    section.append(list);
+    header.after(list);
     return section;
   });
   if (received?.length) {
@@ -1830,12 +1923,67 @@ get('activity-previous').onclick = () => navigateActivityDay(-1);
 get('activity-current').onclick = () => navigateActivityDay(0);
 get('activity-next').onclick = () => navigateActivityDay(1);
 
+const challengeDialog = get('challenge-chat');
+const challengeForm = get('challenge-chat-form');
+const challengeSend = challengeForm.querySelector('[type=submit]');
+const challengeStatus = get('challenge-chat-status');
+let chatPreview;
+async function openChallengeChat(owner, goal, button) {
+  const request = chatPreview = Symbol();
+  const headers = accountHeader();
+  const target = { owner, goal: goal.id };
+  button.disabled = true;
+  try {
+    const preview = await api('friends/challenge-chat', { ...target, preview:true }, headers);
+    if (chatPreview !== request || !button.isConnected || get('activity').hidden) return;
+    if (preview.id) return friendsUI.openChat(preview.id);
+    challengeForm.reset();
+    get('challenge-chat-name').textContent = goal.title;
+    get('challenge-chat-people').textContent = 'You, ' + preview.recipients.map(name => '@' + name).join(', ');
+    challengeStatus.textContent = '';
+    const input = challengeForm.elements.message;
+    let key = crypto.randomUUID();
+    input.oninput = () => {
+      key = crypto.randomUUID();
+      challengeStatus.textContent = '';
+    };
+    challengeForm.onsubmit = async event => {
+      event.preventDefault();
+      if (challengeSend.disabled) return;
+      if (!input.value.trim()) {
+        challengeStatus.textContent = 'Write a message before sending.';
+        input.focus();
+        return;
+      }
+      const close = challengeForm.querySelector('.close');
+      challengeSend.disabled = close.disabled = input.readOnly = true;
+      challengeStatus.textContent = 'Sending…';
+      try {
+        const { id } = await api('friends/challenge-chat', {
+          ...target, audience:preview.audience, key, body:input.value,
+        }, headers);
+        if (chatPreview !== request) return;
+        challengeDialog.close();
+        friendsUI.openChat(id);
+      } catch (error) {
+        challengeStatus.textContent = error.message;
+      } finally {
+        challengeSend.disabled = close.disabled = input.readOnly = false;
+      }
+    };
+    challengeDialog.showModal();
+  } catch (error) {
+    if (chatPreview === request) get('activity-status').textContent = error.message;
+  } finally { button.disabled = false; }
+}
+challengeDialog.oncancel = event => { if (challengeSend.disabled) event.preventDefault(); };
+
 function renderGroupProgress(date) {
-  const cards = sharedChallenges().map(({ goal, checks, peers, pending, groupSize }) => {
+  const cards = sharedChallenges().map(({ owner, goal, checks, peers }) => {
     const members = [{ checks }, ...peers];
     const states = members.map(member => resolutionStatus(date, goal, member.checks, todayKey));
     const done = states.filter(state => state === 'done').length;
-    const total = states.some(state => state !== 'off') ? groupSize ?? (members.length + pending.length) : 0;
+    const total = states.some(state => state !== 'off') ? members.length : 0;
     const card = element('article', 'friend-progress');
     const copy = element('div');
     copy.append(element('h4', '', goal.title));
@@ -1847,7 +1995,11 @@ function renderGroupProgress(date) {
     };
     const names = list => list.map(person => '@' + person.username).join(', ');
     if (peers.length) copy.append(linkHandles(element('small', '', 'You, ' + names(peers))));
-    if (pending.length) copy.append(linkHandles(element('small', '', 'Invited ' + names(pending))));
+    const message = element('button', 'button outline message-group', 'Message');
+    message.type = 'button';
+    message.setAttribute('aria-label', 'Message group for ' + goal.title);
+    message.onclick = () => openChallengeChat(owner, goal, message);
+    copy.append(message);
     card.append(copy, metric('You', Number(states[0] === 'done'), Number(states[0] !== 'off')),
       metric('Group', done, total));
     return card;
@@ -1867,8 +2019,8 @@ async function refreshActivity() {
   const visible = daySummary(date, goals.filter(goal => goal.friendsVisible !== false));
   const summary = element('div');
   const label = own.planned === visible.planned ? 'Your progress' : 'All your goals';
-  summary.append(element('strong', '', label), element('p', '', own.planned ? own.done + ' of ' + own.planned + ' complete' : 'Nothing due'));
-  get('my-daily-ring').replaceChildren(progressRing(own.done, own.planned), summary);
+  summary.append(element('strong', '', label), element('p', '', own.planned ? own.done + ' of ' + own.planned + ' complete · ' + Math.round(100 * own.done / own.planned) + '%' : 'Nothing due'));
+
   get('activity-current').disabled = get('activity-next').disabled = day >= todayKey;
   if (displayedDay !== day) {
     get('leaderboard').hidden = true;
@@ -1882,14 +2034,15 @@ async function refreshActivity() {
   const request = api('friends/activity?' + query, undefined, accountHeader());
   activityRequest = request;
   try {
-    const { activity, received, earliest } = await request;
+    const { activity, received, earliest, self } = await request;
     if (activityRequest !== request || (selectedActivityDay ?? todayKey) !== day) return;
     earliestActivityDay = earliest;
     get('activity-previous').disabled = day <= earliest;
-    const snapshot = JSON.stringify([day, activity, received, visible.done, visible.planned]);
+    const snapshot = JSON.stringify([day, activity, received, self, visible.done, visible.planned, own.done, own.planned]);
     if (snapshot === renderedActivity) return;
     renderedActivity = snapshot;
-    renderLeaderboard(activity, visible, date);
+    get('my-daily-ring').replaceChildren(progressRing(own.done, own.planned, self), summary);
+    renderLeaderboard(activity, { ...visible, ...self }, date);
     get('activity-status').textContent = activity.length ? '' : 'No friends yet. Use Add friend to get started.';
     get('activity-list').replaceChildren(...activitySections(activity, received, week, day));
   } catch (error) {
@@ -2191,19 +2344,28 @@ get('account').disabled = true;
 api('session').then(session => {
   googleEnabled = Boolean(session.googleEnabled);
   if (session.email) applySession(session);
-  else { applyTheme('white'); void showPage(); }
+  else { get('welcome').hidden = false; document.body.classList.add('welcoming'); applyTheme('white'); void showPage(); }
+  document.body.classList.remove('checking-session');
+  return session;
 })
-  .catch(error => { applyTheme('white'); get('status').textContent = error.message; })
-  .finally(() => {
+  .then(session => {
     themePicker.disabled = false;
     get('account').disabled = false;
     for (const button of get('welcome').querySelectorAll('button')) button.disabled = false;
 
+    if (startTour) return startTour();
     const googleError = new URLSearchParams(location.search).get('googleError');
-    if (googleError) {
+    if (!email && new URLSearchParams(location.search).has('linkGoogle')) {
+      openAccount(session.linkEmail ? 'link' : 'login');
+      if (session.linkEmail) {
+        accountForm.elements.email.value = session.linkEmail;
+        accountForm.elements.password.focus();
+      } else get('account-error').textContent = 'Connection expired. Continue with Google again.';
+      history.replaceState(null, '', '/');
+    } else if (googleError) {
       openAccount(friendsUI.hasInvite() ? 'register' : 'login');
-      get('account-error').textContent = googleError === 'existing'
-        ? 'This email already has a password account. Sign in with your email and password.'
+      get('account-error').textContent = googleError === 'other'
+        ? 'This tracker is linked to another Google account. Choose that account to sign in.'
         : 'Google sign-in could not be completed. Try again or use your email and password.';
       history.replaceState(null, '', '/');
     } else if (friendsUI.hasInvite()) {
@@ -2213,4 +2375,8 @@ api('session').then(session => {
     if (calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError')) {
       history.replaceState(null, '', '/');
     }
+  })
+  .catch(() => {
+    get('session-loading').querySelector('span').textContent = 'Couldn’t open Resolve. Check your connection.';
+    get('session-loading').querySelector('a').hidden = false;
   });

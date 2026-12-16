@@ -39,7 +39,7 @@ Accounts use an email address as the sign-in identifier. The local app does not 
 
 If you see `redirect_uri_mismatch`, check that the authorized redirect URI matches the address in step 5 exactly. For a different origin, register that callback in Google Cloud and set `GOOGLE_REDIRECT_URI` to the same value. Use `COOKIE_SECURE=1` when serving over HTTPS.
 
-Google accounts and existing email/password accounts are kept separate. An email already registered with a password continues to use password sign-in.
+If your verified Google email matches an existing password account, enter your Resolve password once to link them. You can then sign in either way. Resolve renews your 30-day session when you reopen the app in the same browser. Signing out revokes that session.
 
 Use the **Week**, **Month**, and **Year** buttons to switch views. Click a month or week card to drill down. Tick an empty box to log a check-in. Untick the checked box to undo one. You can log multiple check-ins on any day within a resolution’s dates. Progress shows your total check-ins and how many count toward your scheduled targets.
 
@@ -66,6 +66,12 @@ Use **New friend resolution** to create a resolution from the **Friend resolutio
 Share invites from the same hosted Resolve site your friends use. Links from `localhost` work on your own device.
 
 In **Chat**, choose an accepted friend to open your conversation. Conversations are visible to the two participants and refresh while Chat is open. **Share invite** and **Copy invite** both include the full invitation text and link.
+
+### Feedback inbox
+
+Signed-in users can select **Give feedback** in the footer or About Resolve. The database stores the message, submission time and optional reply email. Feedback stays in the app. The inbox in Settings loads the newest 20 entries first and offers older pages. Selecting a reply address opens the owner's email app.
+
+Inbox access is specific to each database. When setting up a separate deployment, verify the intended owner’s account ID in that database and add that ID to the `feedback_owner` table using the database console. Avoid copying IDs between environments. Removing the row revokes inbox access.
 
 ### Friend notification emails
 

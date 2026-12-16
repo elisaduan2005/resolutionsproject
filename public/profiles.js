@@ -1,4 +1,4 @@
-import { dateKey } from './schedule.js';
+import { dateKey, parseDate } from './schedule.js';
 
 export function handleLink(username) {
   const button = document.createElement('button');
@@ -102,11 +102,15 @@ export function setupProfiles({ get, api, accountHeader, element, pendingSaves }
         'Joined ' + date + ' · ' + (days ? duration : 'First day');
       const identity = element('section', 'member-identity card');
       const goals = element('section', 'member-resolutions card');
-      content.append(identity, goals);
+      const lists = element('div', 'member-lists');
+      lists.append(goals);
+      content.append(identity, lists);
       identity.append(badge, element('h2', '', username ? '@' + username : 'Welcome to Resolve'),
         element('p', 'member-note', joined));
       const actions = element('div','member-actions');
       if (own) {
+        get('my-profile').classList.toggle('needs-picture', !user.hasAvatar);
+        if (!user.hasAvatar) identity.append(element('p', 'picture-reminder', 'Add a profile picture so friends can recognize you.'));
         const input = element('input');
         input.type = 'file';
         input.hidden = true;
@@ -148,6 +152,21 @@ export function setupProfiles({ get, api, accountHeader, element, pendingSaves }
         const row = element('div','member-goal');
         row.append(element('strong','',goal.title),element('small','',goal.category));
         goals.append(row);
+      }
+      if (own) {
+        const archive = element('section', 'member-resolutions card');
+        archive.append(element('h2', '', 'Completed resolutions'));
+        const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+        if (!user.completed.length) archive.append(element('p', 'member-note', 'Resolutions appear here after their end date.'));
+        for (const goal of user.completed) {
+          const row = element('div', 'member-goal');
+          const title = element('div');
+          title.append(element('strong', '', goal.title), element('div', 'member-end', 'Ended ' + dates.format(parseDate(goal.end))));
+          row.append(title);
+          if (goal.category) row.append(element('small', '', goal.category));
+          archive.append(row);
+        }
+        lists.append(archive);
       }
     } catch (error) { if (version === revision) status.textContent = error.message; }
   }

@@ -31,6 +31,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   let refreshId = 0;
   let usernameEdited = false;
   let selectedFriend;
+  let chatDraft;
   let unread = new Set();
   const messages = createFriendMessages({ api, get, accountHeader, showNotifications(account, result) {
     unread = new Set((result.messages || []).map(item => item.sender));
@@ -85,6 +86,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
         button.setAttribute('aria-pressed', String(item.id === selectedFriend?.id));
         button.classList.toggle('unread', unread.has(item.id));
         button.onclick = () => {
+          chatFriend = chatDraft = undefined;
           selectFriend(item);
           list.querySelector('[aria-pressed="true"]')?.focus();
         };
@@ -219,10 +221,14 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     const preferredFriend = active === 'chat' ? chatFriend : undefined;
     const chats = [...(state?.friends || []), ...(state?.groups || [])];
     const linkedFriend = chats.find(friend => friend.id === preferredFriend);
-    if (active === 'chat' && linkedFriend) chatFriend = undefined;
-    // Preview the chat controls without opening or reading a conversation.
-    const preview = active === 'chat' && get('tour').open;
-    selectFriend(preview ? undefined : linkedFriend || chats.find(friend => friend.id === selectedFriend?.id) || chats[0]);
+
+    // A newly created room may not be in the cached list until refresh finishes.
+    const waitingForRoom = preferredFriend < 0 && !linkedFriend;
+    selectFriend(waitingForRoom ? undefined : linkedFriend || chats.find(friend => friend.id === selectedFriend?.id) || chats[0]);
+    if (linkedFriend) {
+      if (chatDraft?.id === linkedFriend.id) messages.prefill(chatDraft.text);
+      chatFriend = chatDraft = undefined;
+    }
     const incoming = get('friend-incoming');
     const outgoing = get('friend-outgoing');
     incoming.hidden = !state?.incoming.length;
@@ -286,6 +292,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       groupDialog.close();
       search.value = '';
       email = account;
+      if (chatDraft) chatFriend = chatDraft = undefined;
       messages.setAccount(account);
       epoch++;
       refreshId++;
@@ -436,7 +443,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   };
   document.addEventListener('visibilitychange', () => { if (active && !document.hidden) void refresh(); });
   setInterval(() => { if (active && !document.hidden) void refresh(); }, 30_000);
-  function openChat(friendId) {
+  function openChat(friendId, text) {
+    chatDraft = text ? { id: friendId, text } : undefined;
     search.value = '';
     chatFriend = friendId;
     get('chat-tab').click();
