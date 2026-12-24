@@ -74,8 +74,8 @@ const notificationEmail = await createNotificationEmail(db, {
   from: process.env.RESOLVE_EMAIL_FROM,
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
-const friendActions = new Set(['follow', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
-const assets = new Map([['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+const friendActions = new Set(['follow', 'restore-completion', 'restore-resolution', 'hide-completion', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
+const assets = new Map([['/ui.js', ['ui.js', 'text/javascript']], ['/flower.svg', ['flower.svg', 'image/svg+xml']], ['/flower-unread.svg', ['flower-unread.svg', 'image/svg+xml']], ['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const feedbackLimit = createRateLimiter(15 * 60_000);
 const ownsInbox = async id => Boolean(await db.prepare('SELECT 1 FROM feedback_owner WHERE account=?').get(id));
@@ -446,7 +446,8 @@ createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/api/friends') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see your friends.' });
       const invite = req.headers['x-resolve-friend-invite'];
-      const { status, body } = await friends.list(account.id, invite);
+      const { status, body } = await friends.list(account.id, invite,
+        new URL(req.url, 'http://localhost').searchParams.get('chats') === '1');
       return json(res, status, body);
     }
     if (req.method === 'GET' && path === '/api/friends/activity') {
@@ -557,7 +558,7 @@ createServer(async (req, res) => {
         }
         return friends.update(account.id, friendAction, data);
       });
-      if (['new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'remove'].includes(friendAction) && status === 200) calendarSync.kick();
+      if (['new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'restore-resolution', 'remove'].includes(friendAction) && status === 200) calendarSync.kick();
       if (friendAction === 'request' && status === 200) void notificationEmail.kick();
       return json(res, status, body);
     }

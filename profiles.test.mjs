@@ -23,6 +23,16 @@ test('profiles count accepted friends in both directions and protect private goa
   await db.prepare('UPDATE accounts SET tracker=? WHERE id=2').run(JSON.stringify({ goals, checks:{} }));
   assert.equal((await view(2)).goals.length, 2);
   assert.deepEqual((await view(2)).completed.map(goal => goal.title), ['ended']);
+  const {key} = (await view(2)).completed[0];
+  await friends.update(1, 'hide-completion', {key, today:'2026-12-14'});
+  assert.equal((await view(2)).completed.length, 1);
+  await friends.update(2, 'hide-completion', {key, today:'2026-12-14'});
+  assert.deepEqual((await view(2)).completed, []);
+  await friends.update(1, 'restore-completion', {key});
+  assert.deepEqual((await view(2)).completed, []);
+  await friends.update(2, 'restore-completion', {key});
+  assert.equal((await view(2)).completed[0].key,key);
+  assert.equal(JSON.parse((await db.prepare('SELECT tracker FROM accounts WHERE id=2').get()).tracker).goals.length, 4);
   await friends.update(1, 'follow', {username:'mira', follow:true});
   await friends.update(1, 'request', {username:'mira'});
   assert.equal((await view(2)).friendCount, 0);
@@ -42,4 +52,56 @@ test('profiles count accepted friends in both directions and protect private goa
   assert.deepEqual((await view(1,'mira')).completed, []);
   assert.equal((await view(1,'mira')).goals.length, 1);
   assert.equal((await friends.update(2,'avatar',{avatar:'invalid'})).status,400);
+});
+
+test('conversation previews follow edits, deletion, membership and per-account clearing', async () => {
+  const db = openDatabase(':memory:');
+  await db.exec(`
+    CREATE TABLE accounts(id INTEGER PRIMARY KEY, tracker TEXT DEFAULT '{"goals":[],"checks":{}}');
+    INSERT INTO accounts(id) VALUES (1),(2),(3);
+  `);
+  const friends = await createFriends(db);
+  await db.exec(`
+    INSERT INTO friend_profiles(account,username) VALUES (1,'mia'),(2,'sam'),(3,'lee');
+    INSERT INTO friendships VALUES(1,2,1,1),(1,3,1,0);
+    UPDATE memberships SET avatar='sample' WHERE account=2;
+  `);
+  const chats = async id => (await friends.list(id, undefined, true)).body.friends;
+  const send = (from,friend,body) => friends.update(from,'messages',{friend,body,key:crypto.randomUUID()});
+  await send(2,1,'Hello');
+  const result = await send(1,2,'Good morning');
+  const id = result.body.messages.at(-1).id;
+  assert.equal((await chats(1))[0].preview,'You: Good morning');
+  assert.equal((await chats(1))[0].hasAvatar,true);
+  assert.equal((await chats(2))[0].preview,'Good morning');
+  assert.equal((await friends.list(1)).body.friends[0].preview,undefined);
+  assert.deepEqual(await chats(3),[]);
+  await friends.update(1,'edit-message',{friend:2,id,body:'Edited'});
+  assert.equal((await chats(2))[0].preview,'Edited');
+  await friends.update(1,'delete-message',{friend:2,id});
+  assert.equal((await chats(1))[0].preview,'Hello');
+  await friends.update(1,'clear-messages',{friend:2});
+  assert.equal((await chats(1))[0].preview,undefined);
+  assert.equal((await chats(2))[0].preview,'You: Hello');
+});
+
+test('resolution undo restores check-ins once for the correct account and keeps newer goals', async () => {
+  const db = openDatabase(':memory:');
+  await db.exec(`
+    CREATE TABLE accounts(id INTEGER PRIMARY KEY, tracker TEXT DEFAULT '{"goals":[],"checks":{}}');
+    INSERT INTO accounts(id) VALUES(1),(2);
+  `);
+  const friends = await createFriends(db);
+  const goal = { id:'walk', title:'Walk', start:'2026-12-14', duration:'week', repeat:'daily' };
+  const checks = { walk:{ 'day:2026-12-14':1 } };
+  await friends.savePersonalTracker(1,{goals:[goal],checks});
+  const {undo} = (await friends.update(1,'delete-resolution',{goal:goal.id})).body;
+  await friends.savePersonalTracker(1,{goals:[{...goal,id:'book'}],checks:{}});
+  const restore = account => friends.update(account,'restore-resolution',{undo});
+  assert.equal((await restore(2)).status,409);
+  assert.equal((await restore(1)).status,200);
+  assert.equal((await restore(1)).status,409);
+  const tracker = JSON.parse((await db.prepare('SELECT tracker FROM accounts WHERE id=1').get()).tracker);
+  assert.deepEqual(tracker.checks,checks);
+  assert.deepEqual(tracker.goals.map(g=>g.id),['walk','book']);
 });

@@ -13,6 +13,11 @@ const firstActivityWeek = '2026-11-30';
 
 export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   await db.exec(`
+    CREATE TABLE IF NOT EXISTS hidden_completions (
+      account INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+      item TEXT NOT NULL,
+      PRIMARY KEY(account, item)
+    );
     CREATE TABLE IF NOT EXISTS friend_profiles (
       account INTEGER PRIMARY KEY REFERENCES accounts(id),
       username TEXT NOT NULL UNIQUE,
@@ -901,15 +906,40 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return ok({});
   }
 
+  // Only the deleting account can use this short-lived, single-use receipt.
+  const receipts = new Map();
+  async function restoreResolution(account, token) {
+    const entry = receipts.get(token);
+    if (!entry || entry.account !== account || entry.expires < Date.now())
+      return error(409, 'The undo window has expired.');
+    const tracker = await trackerFor(account);
+    const { goal, index, checks } = entry;
+    if (tracker.goals.some(item => item?.id === goal.id)) return error(409, 'Already restored.');
+    tracker.goals.splice(index, 0, goal);
+    if (checks) tracker.checks[goal.id] = checks;
+    const payload = JSON.stringify(tracker);
+    if (payload.length > 250_000) return error(413, 'This tracker is too large to restore.');
+    await saveTracker.run(payload, account);
+    await recordChange.run(account, goal.id, 0);
+    receipts.delete(token);
+    return ok({ goal, index, checks });
+  }
+
   async function deletePersonalResolution(account, goal) {
     if (typeof goal !== 'string') return error(400, 'Choose a resolution.');
     if ((await sharesForGoal.all(account, goal)).some(row => row.accepted)) {
       return error(409, 'Use Leave shared resolution to remove a shared goal.');
     }
     const tracker = await trackerFor(account);
-    if (!tracker.goals.some(item => item?.id === goal)) return ok({});
+    const index = tracker.goals.findIndex(item => item?.id === goal);
+    if (index < 0) return ok({});
+    const entry = { account, index, goal:tracker.goals[index], checks:tracker.checks[goal], expires:Date.now()+30000 };
     await db.prepare('DELETE FROM resolution_shares WHERE owner=? AND goal=? AND accepted=0').run(account, goal);
-    return removePersonalResolution(account, goal, tracker);
+    await removePersonalResolution(account, goal, tracker);
+    const undo = randomUUID();
+    receipts.set(undo, entry);
+    setTimeout(() => receipts.delete(undo), 30000).unref();
+    return ok({ undo });
   }
 
   async function savePersonalTracker(account, tracker) {
@@ -1022,13 +1052,47 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       WHERE first_account = ? OR second_account = ? ORDER BY friend_profiles.username
   `);
 
-  async function list(account, token) {
+  // Fetch only the latest visible message per conversation, without marking it read.
+  const conversationRows = db.prepare(`
+    WITH peers AS (
+      SELECT CASE WHEN first_account=? THEN second_account ELSE first_account END AS peer
+      FROM friendships WHERE accepted=1 AND (first_account=? OR second_account=?)
+    )
+    SELECT peer AS id, a.avatar IS NOT NULL AS hasAvatar, m.sent_at AS sentAt,
+      substr(m.body,1,120) AS body, m.sender=? AS own, NULL AS author
+    FROM peers LEFT JOIN memberships a ON a.account=peer
+    LEFT JOIN friend_message_reads r ON r.recipient=? AND r.sender=peer
+    LEFT JOIN friend_messages m ON m.id=max(
+      coalesce((SELECT id FROM friend_messages WHERE sender=? AND recipient=peer
+        AND id>coalesce(r.cleared_through,0) AND body<>'' ORDER BY id DESC LIMIT 1),0),
+      coalesce((SELECT id FROM friend_messages WHERE sender=peer AND recipient=?
+        AND id>coalesce(r.cleared_through,0) AND body<>'' ORDER BY id DESC LIMIT 1),0))
+    UNION ALL
+    SELECT -c.room, 0, m.sent_at, substr(m.body,1,120), m.sender=c.account, p.username
+    FROM chat_members c JOIN group_messages m ON m.id=(
+      SELECT g.id FROM group_messages g JOIN friend_profiles f ON f.account=g.sender
+      WHERE g.recipient=c.room AND g.id>c.cleared AND g.body<>'' ORDER BY g.id DESC LIMIT 1)
+    JOIN friend_profiles p ON p.account=m.sender WHERE c.account=?
+  `);
+
+  async function list(account, token, includeChats = false) {
     const rows = await friendRows.all(account, account, account);
     const owner = await inviteOwner(token);
+    const chats = includeChats ? await conversationRows.all(...Array(8).fill(account)) : [];
+    const byId = new Map(chats.map(row => [row.id, row]));
+    const decorate = item => {
+      const latest = byId.get(item.id);
+      if (latest?.hasAvatar) item.hasAvatar = true;
+      if (latest?.sentAt) {
+        item.sentAt = latest.sentAt;
+        item.preview = (latest.own ? 'You: ' : latest.author ? latest.author + ': ' : '') + latest.body;
+      }
+      return item;
+    };
     return ok({
       username: (await profile.get(account))?.username || '',
-      groups: await groupsFor(account),
-      friends: rows.filter(row => row.accepted).map(({ id, username }) => ({ id, username })),
+      groups: (await groupsFor(account)).map(decorate),
+      friends: rows.filter(row => row.accepted).map(({ id, username }) => decorate({ id, username })),
       incoming: rows.filter(row => !row.accepted && row.requester !== account).map(({ id, username }) => ({ id, username })),
       outgoing: rows.filter(row => !row.accepted && row.requester === account).map(({ id, username }) => ({ id, username })),
       invite: token ? owner ? { username: owner.username, own: owner.account === account } : { unavailable: true } : undefined,
@@ -1060,9 +1124,11 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       const tracker = await trackerFor(id);
       const current = resolutions(own ? tracker : visibleTracker(tracker));
       const { received } = await resolutionInvites(id, false, false);
-      for (const goal of [...current, ...received.map(item => item.goal)]) {
+      const hidden = new Set(own ? (await db.prepare('SELECT item FROM hidden_completions WHERE account=?').all(id)).map(row => row.item) : []);
+      for (const {goal, owner} of [...current.map(goal => ({goal, owner:id})), ...received]) {
+        const key = JSON.stringify([owner, goal.id, goal.end]);
         if (goal.start <= today && today <= goal.end) goals.push({ title: goal.title, category: goal.category });
-        if (own && goal.end && goal.end < today) completed.push({ title: goal.title, category: goal.category, end: goal.end });
+        if (own && goal.end && goal.end < today && !hidden.has(key)) completed.push({ key, title: goal.title, category: goal.category, end: goal.end });
       }
     }
     completed.sort((a, b) => b.end.localeCompare(a.end));
@@ -1071,6 +1137,18 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   }
 
   async function update(account, action, data) {
+    if (action === 'restore-resolution') return restoreResolution(account, data.undo);
+    if (action === 'restore-completion') {
+      if (typeof data.key !== 'string') return error(400, 'Choose a completion.');
+      await db.prepare('DELETE FROM hidden_completions WHERE account=? AND item=?').run(account, data.key);
+      return ok({});
+    }
+    if (action === 'hide-completion') {
+      const result = await memberProfile(account, '', data.today);
+      if (!result.body.completed?.some(goal => goal.key === data.key)) return error(400, 'Completion unavailable.');
+      await db.prepare('INSERT OR IGNORE INTO hidden_completions VALUES (?,?)').run(account, data.key);
+      return ok({});
+    }
     if (action === 'avatar') {
       const { avatar } = data;
       if (avatar !== null) {

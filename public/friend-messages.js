@@ -1,7 +1,8 @@
+import { loading, notify } from './ui.js';
 import { linkHandles } from './profiles.js';
 import { dateKey, weekFor } from './schedule.js';
 
-export function createFriendMessages({ api, get, accountHeader, showNotifications }) {
+export function createFriendMessages({ api, get, accountHeader, showNotifications, avatar, onLatest }) {
   const tabIcon = get('tab-icon');
   const pageTitle = document.title;
   const section = get('friend-messages');
@@ -40,7 +41,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       result.resolutions?.length && 'New challenge invitation',
       result.requests?.length && 'New friend request',
     ].filter(Boolean);
-    const icon = alerts.length ? '/favicon-unread.png' : '/favicon.png';
+    const icon = alerts.length ? '/flower-unread.svg' : '/flower.svg';
     if (tabIcon.getAttribute('href') !== icon) tabIcon.href = icon;
     const title = document.querySelector('.header-actions a[aria-current="page"]')?.title || pageTitle;
     document.title = [...alerts, title].join(' · ');
@@ -158,7 +159,11 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     earlier.hidden = !hasEarlier;
     clear.hidden = !entries.length;
     scroll.hidden = !entries.length;
-    status.textContent = entries.length ? '' : 'Send a message to start the conversation.';
+    status.replaceChildren();
+    if (!entries.length && friend) {
+      const greeting = element('strong', 'Say hi to ' + (friend.name || '@' + friend.username));
+      status.append(avatar(friend), greeting);
+    }
   }
 
   function receive(result, before, replace = false) {
@@ -175,11 +180,12 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     if (replace || before || initial || !overlap || cleared) hasEarlier = result.hasEarlier;
     const updated = previous.length !== entries.length || entries.some((entry, index) =>
       entry.id !== previous[index].id || entry.body !== previous[index].body || entry.edited !== previous[index].edited);
-    if (initial || updated || before) {
+    if (updated || before || (initial && !status.querySelector('.chat-avatar'))) {
       draw();
       if (before) scroll.scrollTop += scroll.scrollHeight - height;
       else if (nearBottom || sending) scroll.scrollTop = scroll.scrollHeight;
-    } else if (!entries.length) status.textContent = 'Send a message to start the conversation.';
+    }
+    if (!before) onLatest(friend.id, entries.at(-1));
     if (!before && (nearBottom || initial || sending)) void markRead();
   }
 
@@ -225,7 +231,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   function show(selected, visible) {
     const changed = selected?.id !== friend?.id;
     const opening = visible && !active;
-    const renamed = friend?.username !== selected?.username;
+    const renamed = friend?.username !== selected?.username || friend?.name !== selected?.name || friend?.hasAvatar !== selected?.hasAvatar;
     if (changed && friend && !sending) {
       if (draft.value) drafts.set(friend.id, draft.value);
       else drafts.delete(friend.id);
@@ -246,7 +252,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       editSave.disabled = send.disabled = earlier.disabled = false;
       clear.disabled = false;
       draw();
-      status.textContent = friend ? 'Loading messages…' : '';
+      if (friend) loading(status, 'Loading messages');
     } else if (renamed) draw();
     if (opening || changed) void refresh();
   }
@@ -317,6 +323,8 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       if (deleting) entries = entries.filter(entry => entry.id !== id);
       else entries = entries.map(entry => entry.id === id ? { ...entry, ...changed } : entry);
       if (editDialog.open) editDialog.close();
+      onLatest(friend.id, entries.at(-1));
+      notify(deleting ? 'Message deleted.' : 'Message updated.');
       draw();
       draft.focus();
     } catch (error) {
@@ -357,7 +365,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       const result = await api('friends/clear-messages', { friend: friend.id }, accountHeader());
       if (request !== key) return;
       receive(result, undefined, true);
-      status.textContent = 'Chat history cleared.';
+      notify('Chat history cleared.');
       draft.focus();
       badgeRequest = undefined;
       void refreshBadge();

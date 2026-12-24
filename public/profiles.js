@@ -1,3 +1,4 @@
+import { loading, notify } from './ui.js';
 import { dateKey, parseDate } from './schedule.js';
 
 export function handleLink(username) {
@@ -78,10 +79,11 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
 
   async function load(handle) {
     const version = ++revision;
+    const profileHash = location.hash;
     const headers = accountHeader();
     const params = new URLSearchParams({ username: handle, today: dateKey(new Date()) });
     content.replaceChildren();
-    status.textContent = 'Loading profile…';
+    loading(status, 'Loading profile');
     try {
       await pendingSaves();
       if (version !== revision) return;
@@ -96,7 +98,14 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
         content.inert = true;
         try {
           await api('friends/' + action, data, headers);
-          if (version === revision) await load(handle);
+          if (version !== revision) return;
+          if (action === 'hide-completion') {
+            notify('Removed from profile.', async () => {
+              await api('friends/restore-completion', { key:data.key }, headers);
+              if (!get('member-page').hidden && location.hash === profileHash) await load(handle);
+            });
+          } else if (action === 'avatar') notify(data.avatar ? 'Picture saved.' : 'Picture removed.');
+          await load(handle);
         } catch (error) {
           if (version === revision) status.textContent = error.message;
         } finally { if (version === revision) content.inert = false; }
@@ -125,7 +134,6 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
       const actions = element('div','member-actions');
       if (own) {
         profilePicture(user.hasAvatar);
-        if (!user.hasAvatar) identity.append(element('p', 'picture-reminder', 'Add a profile picture so friends can recognize you.'));
         const input = element('input');
         input.type = 'file';
         input.hidden = true;
@@ -218,6 +226,16 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
           title.append(element('strong', '', goal.title), element('div', 'member-end', 'Ended ' + dates.format(parseDate(goal.end))));
           row.append(icon(goal.category), title);
           if (goal.category) row.append(element('small', '', goal.category));
+          const remove = button('Delete', () => {
+            if (confirm('Delete “' + goal.title + '” from your profile? Your check-ins will stay in Progress.'))
+              return save('hide-completion', { key: goal.key, today: params.get('today') });
+          }, 'delete-completion');
+          remove.setAttribute('aria-label', 'Delete ' + goal.title + ' from profile');
+          const options = element('details', 'completion-options');
+          const summary = element('summary', '', '•••');
+          summary.setAttribute('aria-label', 'Options for ' + goal.title);
+          options.append(summary, remove);
+          row.append(options);
           archive.append(row);
         }
         if (user.completed.length > 3) {
@@ -231,6 +249,12 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
           toggle(false);
           archive.append(more);
         }
+        const fold = element('details', 'archive-fold');
+        fold.open = true;
+        const summary = element('summary');
+        summary.append(archive.firstElementChild);
+        fold.append(summary, ...archive.childNodes);
+        archive.append(fold);
         lists.append(archive);
       }
     } catch (error) { if (version === revision) status.textContent = error.message; }

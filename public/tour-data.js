@@ -1,7 +1,7 @@
 import { addDays, dateKey } from './schedule.js';
 
 // The walkthrough runs in its own page. Every API call ends here, including writes.
-export function tourData(today) {
+export function tourData(today, editorial = false) {
   const start = dateKey(addDays(today, -10));
   const goals = [
     ['reading', 'Read five pages', 'Personal'],
@@ -37,5 +37,53 @@ export function tourData(today) {
     'friends/messages': { messages, clearedThrough:0, hasEarlier:false },
     'friends/challenge-medals': { collection:['first-check','first-week','host'].map(id => ({ id, celebrated:true })) },
   };
+  if (editorial) {
+    const completed = ['Finish a sketchbook', 'Run a 5K'].map((title,i) => ({
+      title, category:i ? 'Health' : 'Personal', key:String(i), end:dateKey(addDays(today, -14 - i*8))
+    }));
+    const removed = new Map();
+    const hidden = new Map();
+    responses.friends.friends = friends.map((friend,i) => ({
+      ...friend, preview:messages[2-i].body, sentAt:messages[2-i].sentAt
+    }));
+    return (path, data) => {
+      const [route, query] = path.split('?');
+      if (route === 'tracker') responses.session.tracker = structuredClone(data);
+      const tracker = responses.session.tracker;
+      if (route === 'friends/restore-resolution') {
+        const entry = removed.get(data.undo);
+        tracker.goals.splice(entry.index, 0, entry.goal);
+        if (entry.checks) tracker.checks[entry.goal.id] = entry.checks;
+        return structuredClone(entry);
+      }
+      if (route === 'friends/delete-resolution') {
+        const index = tracker.goals.findIndex(item => item.id === data.goal);
+        removed.set(data.goal, {index, goal:tracker.goals[index], checks:tracker.checks[data.goal]});
+        tracker.goals = tracker.goals.filter(item => item.id !== data.goal);
+        delete tracker.checks[data.goal];
+        return {undo:data.goal};
+      }
+      if (route === 'friends/new-resolution' || route === 'friends/edit-resolution') {
+        const index = tracker.goals.findIndex(item => item.id === data.goal.id);
+        tracker.goals[index < 0 ? tracker.goals.length : index] = data.goal;
+        return structuredClone({tracker, shares:responses['friends/weekly-shares']});
+      }
+      if (route === 'friends/hide-completion') {
+        const index = completed.findIndex(item => item.key === data.key);
+        if (index >= 0) hidden.set(data.key, completed.splice(index, 1)[0]);
+      }
+      if (route === 'friends/restore-completion' && hidden.has(data.key)) {
+        completed.push(hidden.get(data.key));
+        hidden.delete(data.key);
+      }
+      if (route === 'friends/member') {
+        const handle = new URLSearchParams(query).get('username') || username;
+        return { username:handle, viewerName:username, own:handle === username, canView:true,
+          friends:friends.map(f => f.username), friendCount:friends.length, pending:[],
+          goals:tracker.goals, completed, since:Math.floor(addDays(today,-90).getTime()/1000) };
+      }
+      return structuredClone(responses[route] ?? {});
+    };
+  }
   return path => structuredClone(responses[path.split('?')[0]] ?? {});
 }

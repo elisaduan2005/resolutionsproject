@@ -106,6 +106,12 @@ test('challenge chats start on first send and include only the reviewed particip
   assert.equal((await groups(3)).length,1);
   assert.deepEqual(await groups(4),[]);
   assert.deepEqual((await friends.messages(3,id)).body.messages.map(row=>row.body),['Ready?']);
+  const previews = async account => (await friends.list(account, undefined, true)).body.groups;
+  assert.match((await previews(3))[0].preview, /Ready\?$/);
+  assert.deepEqual(await previews(4),[]);
+  await friends.update(3,'clear-messages',{friend:id});
+  assert.equal((await previews(3))[0].preview,undefined);
+  assert.equal((await previews(2))[0].preview,'You: Ready?');
   await accept(4);
   assert.equal((await chat(4,{preview:true})).body.id,null);
   assert.equal((await friends.messages(4,id)).status,404);

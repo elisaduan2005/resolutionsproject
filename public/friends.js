@@ -1,3 +1,4 @@
+import { loading } from './ui.js';
 import { handleLink, linkHandles } from './profiles.js';
 import { createFriendMessages } from './friend-messages.js';
 
@@ -52,11 +53,23 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   let selectedFriend;
   let chatDraft;
   let unread = new Set();
-  const messages = createFriendMessages({ api, get, accountHeader, showNotifications(account, result) {
+  let lastUnread = "";
+  const messages = createFriendMessages({ api, get, accountHeader, avatar, onLatest(id, entry) {
+    const chat = [...(state?.friends || []), ...(state?.groups || [])].find(item => item.id === id);
+    if (!chat) return;
+    const preview = entry ? (entry.own ? 'You: ' : entry.username ? entry.username + ': ' : '') + entry.body.slice(0,120) : undefined;
+    if (chat.sentAt === entry?.sentAt && chat.preview === preview) return;
+    chat.sentAt = entry?.sentAt;
+    chat.preview = preview;
+    drawChats();
+  }, showNotifications(account, result) {
     unread = new Set((result.messages || []).map(item => item.sender));
     for (const row of document.querySelectorAll('[data-chat-id]')) {
       row.classList.toggle('unread', unread.has(Number(row.dataset.chatId)));
     }
+    const signature = JSON.stringify(result.messages || []);
+    if (active === 'chat' && signature !== lastUnread && state) void refresh();
+    lastUnread = signature;
     showNotifications(account, result);
   } });
 
@@ -81,13 +94,22 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     const badge = create('span', initials.toUpperCase());
     badge.className = 'chat-avatar tone-' + (Math.abs(item.id) % 5);
     badge.setAttribute('aria-hidden', 'true');
+    if (item.hasAvatar && !item.name) {
+      const image = new Image();
+      image.alt = '';
+      image.onerror = () => image.remove();
+      image.src = '/api/friends/avatar?username=' + encodeURIComponent(item.username);
+      badge.append(image);
+    }
     return badge;
   }
   function drawChats() {
+    const focused = document.activeElement?.dataset.chatId;
     const term = search.value.trim().toLowerCase().replace(/^@/, '');
     let count = 0;
     for (const kind of ['groups', 'friends']) {
       const rows = (state?.[kind] || []).filter(item => (item.name || item.username).toLowerCase().includes(term));
+      rows.sort((a,b) => (b.sentAt || 0) - (a.sentAt || 0));
       count += rows.length;
       const list = get(kind + '-list');
       get(kind + '-title').hidden = !rows.length;
@@ -95,12 +117,23 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
         const row = create('li', '');
         const button = create('button', '');
         button.dataset.chatId = item.id;
-        button.append(avatar(item), create('span', item.name || 'Chat'));
-        if (!item.name) {
-          row.className = 'direct-row';
-          row.append(handleLink(item.username));
-          button.setAttribute('aria-label', 'Chat with @' + item.username);
+        const lines = create('span', '');
+        lines.className = 'chat-lines';
+        const title = create('span', '');
+        title.className = 'chat-line-title';
+        title.append(create('strong', item.name || '@' + item.username));
+        lines.append(title);
+        if (item.sentAt) {
+          const date = new Date(item.sentAt);
+          const options = date.toDateString() === new Date().toDateString()
+            ? {hour:'numeric',minute:'2-digit'} : {month:'short',day:'numeric'};
+          const time = create('time', date.toLocaleString(undefined, options));
+          time.dateTime = date.toISOString();
+          time.title = date.toLocaleString();
+          title.append(time);
+          lines.append(create('small', item.preview));
         }
+        button.append(avatar(item), lines);
         button.type = 'button';
         button.setAttribute('aria-pressed', String(item.id === selectedFriend?.id));
         button.classList.toggle('unread', unread.has(item.id));
@@ -113,6 +146,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
         return row;
       }));
     }
+    if (focused) document.querySelector('[data-chat-id="' + focused + '"]')?.focus({preventScroll:true});
     get('chat-no-results').hidden = !term || count > 0;
     get('new-group').hidden = search.hidden = !email;
   }
@@ -255,8 +289,14 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     incoming.lastElementChild.replaceChildren(...listRows(state?.incoming || [], { accept: 'Accept', decline: 'Decline' }));
     outgoing.lastElementChild.replaceChildren(...listRows(state?.outgoing || [], { cancel: 'Cancel' }));
     panelStatus.textContent = !email ? (invite ? 'Sign in or create an account to accept your friend invite.' : 'Sign in to add friends.')
-      : !state ? 'Loading friends…'
-      : chats.length ? '' : 'No friends yet. Use Add friend to get started.';
+      : '';
+    if (email && !state) loading(panelStatus, 'Loading friends');
+    if (email && state && !chats.length) {
+      const invite = document.createElement('a');
+      invite.href = '#add-friend';
+      invite.textContent = 'Add a friend';
+      panelStatus.append(get('empty-bloom').content.cloneNode(true), invite, ' to start your first conversation.');
+    }
     panelStatus.classList.toggle('friends-empty', Boolean(email && state && !state.friends.length));
 
     const invitation = state?.invite;
@@ -279,7 +319,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     try {
       const headers = accountHeader();
       if (invite) headers['X-Resolve-Friend-Invite'] = invite;
-      const response = await api('friends', undefined, headers);
+      const response = await api(active === 'chat' ? 'friends?chats=1' : 'friends', undefined, headers);
       if (id !== refreshId) return;
       state = response;
       draw();
