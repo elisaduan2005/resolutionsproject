@@ -41,7 +41,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       result.resolutions?.length && 'New challenge invitation',
       result.requests?.length && 'New friend request',
     ].filter(Boolean);
-    const icon = alerts.length ? '/flower-unread.svg' : '/flower.svg';
+    const icon = alerts.length ? '/flower-unread.svg?v=check' : '/flower.svg?v=check';
     if (tabIcon.getAttribute('href') !== icon) tabIcon.href = icon;
     const title = document.querySelector('.header-actions a[aria-current="page"]')?.title || pageTitle;
     document.title = [...alerts, title].join(' · ');

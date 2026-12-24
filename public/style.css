@@ -1370,7 +1370,7 @@ html.editorial[data-theme=pink]{
 .editorial .top{background:color-mix(in srgb,var(--page) 95%,transparent);backdrop-filter:blur(14px)}
 .editorial :is(.top-inner,#planner-page){max-width:1296px}
 .editorial .brand{font:700 29px Georgia,serif;letter-spacing:-1.6px;gap:7px}
-.editorial .brand-mark{font-size:31px;background:none;color:var(--accent)}
+.editorial .brand-mark{background:var(--soft);color:var(--accent)}
 .editorial .utility-icons,.editorial .top #my-profile{border:0;background:transparent;box-shadow:none;color:var(--accent);padding:0}
 .editorial .top .utility-icons a.button{color:var(--accent-hover)}
 .editorial #my-profile::after{display:none}
@@ -1381,7 +1381,8 @@ html.editorial[data-theme=pink]{
 .editorial #planner-page{padding-block:clamp(24px,4vw,64px) 32px}
 .editorial #planner-dashboard .planner{background:transparent;border:none;box-shadow:none;border-radius:0;overflow:visible}
 .editorial #planner-dashboard .planner-top{padding:0 0 28px}
-.editorial #planner-dashboard #week-label{font:500 clamp(26px,2.6vw,38px)/1.2 Georgia,serif;letter-spacing:-.045em}
+.editorial #planner-dashboard #activity{padding-top:0}
+.editorial #planner-dashboard :is(#week-label,#activity-date){font:500 clamp(26px,2.6vw,38px)/1.2 Georgia,serif;letter-spacing:-.045em}
 .editorial :is(#date-controls,#activity-controls){background:transparent;padding:0;gap:0;align-items:stretch}
 .editorial :is(#date-controls,#activity-controls) button,.editorial .date-picker{color:#554e53;font-size:14px;background:transparent;box-shadow:none}
 .editorial #planner-dashboard #add{width:auto;height:42px;background:var(--accent);color:white;border:0;border-radius:12px;padding:0 15px;font-size:14px;font-weight:600;box-shadow:none}
@@ -1450,7 +1451,7 @@ html.editorial[data-theme=pink]{
   .editorial .daily-grid .resolution-summary>.category-icon{width:36px;height:36px}
   .editorial .resolution-countdown{display:none}
   .editorial #planner-dashboard #add{font-size:13px;padding-inline:10px}
-  .editorial #planner-dashboard #week-label{font-size:24px}
+  .editorial #planner-dashboard :is(#week-label,#activity-date){font-size:24px}
   .editorial .planner-actions{flex-wrap:wrap}
 }
 
