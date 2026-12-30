@@ -173,6 +173,11 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       );
     END;
   `);
+  for (const table of ['friend_messages', 'group_messages']) {
+    if (!(await db.prepare(`PRAGMA table_info(${table})`).all()).some(column => column.name === 'photo')) {
+      await db.exec(`ALTER TABLE ${table} ADD COLUMN photo TEXT`);
+    }
+  }
   if (!(await db.prepare('PRAGMA table_info(group_messages)').all()).some(column => column.name === 'event')) {
     await db.exec('ALTER TABLE group_messages ADD COLUMN event TEXT');
   }
@@ -293,7 +298,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const rows = await db.prepare(`
       SELECT -g.id AS id, g.name, g.creator=mine.account AS isCreator, group_concat(p.username, ', ') AS members,
         EXISTS(SELECT 1 FROM group_messages m WHERE m.recipient=g.id AND m.sender<>mine.account
-          AND m.id>mine.seen AND (m.body<>'')) AS unread
+          AND m.id>mine.seen AND (m.body<>'' OR m.photo IS NOT NULL)) AS unread
       FROM chat_members mine JOIN chat_groups g ON g.id=mine.room
       JOIN chat_members other ON other.room=g.id JOIN friend_profiles p ON p.account=other.account
       WHERE mine.account=? GROUP BY g.id ORDER BY g.name
@@ -307,9 +312,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     if (other < 0) {
       const { cleared } = await member.get(-other, account);
       const rows = await db.prepare(`
-        SELECT m.id, m.sender = ? AS own, p.username, body, sent_at AS sentAt, edited, m.event
+        SELECT m.id, m.sender = ? AS own, p.username, body, sent_at AS sentAt, edited, photo IS NOT NULL AS hasPhoto, m.event
         FROM group_messages m JOIN friend_profiles p ON p.account=m.sender
-        WHERE recipient=? AND m.id>? AND m.id<? AND (body<>'')
+        WHERE recipient=? AND m.id>? AND m.id<? AND (body<>'' OR photo IS NOT NULL)
         ORDER BY m.id DESC LIMIT 51
       `).all(account, -other, cleared, before ?? Number.MAX_SAFE_INTEGER);
       return ok({ messages: rows.slice(0, 50).reverse(), hasEarlier: rows.length > 50, clearedThrough: cleared });
@@ -318,9 +323,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       .get(account, other);
     const clearedThrough = history?.cleared_through ?? 0;
     const rows = await db.prepare(`
-      SELECT id, sender = ? AS own, body, sent_at AS sentAt, edited
+      SELECT id, sender = ? AS own, body, sent_at AS sentAt, edited, photo IS NOT NULL AS hasPhoto
       FROM friend_messages
-      WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id > ? AND id < ? AND (body <> '')
+      WHERE ((sender = ? AND recipient = ?) OR (sender = ? AND recipient = ?)) AND id > ? AND id < ? AND (body<>'' OR photo IS NOT NULL)
       ORDER BY id DESC LIMIT 51
     `).all(account, account, other, other, account, clearedThrough, before ?? Number.MAX_SAFE_INTEGER);
     return ok({ messages: rows.slice(0, 50).reverse(), hasEarlier: rows.length > 50, clearedThrough });
@@ -353,7 +358,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       AND f.second_account = max(m.sender, m.recipient) AND f.accepted = 1
     JOIN friend_profiles AS p ON p.account = m.sender
     LEFT JOIN friend_message_reads AS r ON r.recipient = m.recipient AND r.sender = m.sender
-    WHERE m.recipient = ? AND (m.body <> '') AND m.id > coalesce(r.through_id, 0)
+    WHERE m.recipient = ? AND (m.body<>'' OR m.photo IS NOT NULL) AND m.id > coalesce(r.through_id, 0)
     GROUP BY m.sender, p.username ORDER BY id DESC
   `);
 
@@ -362,7 +367,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const groups = await db.prepare(`
       SELECT max(m.id) AS id, -g.id AS sender, g.name AS groupName
       FROM chat_members c JOIN chat_groups g ON g.id=c.room JOIN group_messages m ON m.recipient=c.room
-      WHERE c.account=? AND m.sender<>c.account AND m.id>c.seen AND (m.body<>'')
+      WHERE c.account=? AND m.sender<>c.account AND m.id>c.seen AND (m.body<>'' OR m.photo IS NOT NULL)
       GROUP BY g.id
     `).all(account);
     messages.push(...groups);
@@ -394,18 +399,27 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return ok({});
   }
 
+  function validPhoto(photo) {
+    if (typeof photo !== 'string' || photo.length > 230_000 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(photo) || photo.length % 4 !== 0) return false;
+    const bytes = Buffer.from(photo, 'base64');
+    return bytes.length >= 5 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 &&
+      bytes.at(-2) === 255 && bytes.at(-1) === 217;
+  }
+
   async function sendMessage(account, data) {
-    const { friend, key } = data;
+    const { friend, key, photo = null } = data;
     const body = typeof data.body === 'string' ? data.body.trim() : '';
     if (!await canChat(account, friend)) return error(404, 'Conversation unavailable.');
     const table = friend < 0 ? 'group_messages' : 'friend_messages';
     const recipient = Math.abs(friend);
-    if (!body || body.length > 1000 || typeof key !== 'string' || !/^[a-f0-9-]{36}$/.test(key)) {
+    if ((!body && photo === null) || body.length > 1000 || typeof key !== 'string' || !/^[a-f0-9-]{36}$/.test(key)) {
       return error(400, 'Enter a message of 1–1,000 characters.');
     }
-    const existing = await db.prepare(`SELECT recipient, body FROM ${table} WHERE sender = ? AND client_key = ?`).get(account, key);
+    if (photo !== null && !validPhoto(photo)) return error(400, 'Choose a valid, smaller photo.');
+    const existing = await db.prepare(`SELECT recipient, body, photo FROM ${table} WHERE sender = ? AND client_key = ?`).get(account, key);
     if (existing) {
-      if (existing.recipient !== recipient || existing.body !== body) return error(409, 'This message was already sent.');
+      if (existing.recipient !== recipient || existing.body !== body || existing.photo !== photo) return error(409, 'This message was already sent.');
       return messages(account, friend);
     }
     if (containsSlur(body)) {
@@ -418,9 +432,27 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     if ((await db.prepare(`SELECT count(*) AS count FROM ${table} WHERE sender = ? AND sent_at > ?`).get(account, now - 60_000)).count >= 30) {
       return error(429, 'Too many messages. Try again in a minute.');
     }
-    await db.prepare(`INSERT INTO ${table} (sender, recipient, client_key, body, sent_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(account, recipient, key, body, now);
+    await db.prepare(`INSERT INTO ${table} (sender, recipient, client_key, body, sent_at, photo) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(account, recipient, key, body, now, photo);
     return messages(account, friend);
+  }
+
+  async function messagePhoto(account, id, group) {
+    if (group) {
+      const row = await db.prepare(`SELECT photo FROM group_messages m JOIN chat_members c ON c.room=m.recipient
+        WHERE m.id=? AND c.account=? AND m.id>c.cleared`).get(id,account);
+      return row?.photo ? Buffer.from(row.photo,'base64') : undefined;
+    }
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const row = await db.prepare(`
+      SELECT m.photo, CASE WHEN m.sender = ? THEN m.recipient ELSE m.sender END AS friend
+      FROM friend_messages m
+      WHERE m.id = ? AND m.photo IS NOT NULL AND (m.sender = ? OR m.recipient = ?)
+    `).get(account, id, account, account);
+    if (!row || !await canShare(account, row.friend)) return;
+    const history = await db.prepare('SELECT cleared_through FROM friend_message_reads WHERE recipient = ? AND sender = ?')
+      .get(account, row.friend);
+    if (id > (history?.cleared_through ?? 0)) return Buffer.from(row.photo, 'base64');
   }
 
   async function changeMessage(account, { friend, id, body }, deleting) {
@@ -430,20 +462,20 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     if (!Number.isSafeInteger(id) || id <= 0) return error(400, 'Choose a message.');
     const replacement = typeof body === 'string' ? body.trim() : '';
     const message = await db.prepare(`
-      SELECT id FROM ${table}
-      WHERE ${friend < 0 ? 'event IS NULL AND' : ''} id = ? AND sender = ? AND recipient = ? AND (body <> '')
+      SELECT photo IS NOT NULL AS hasPhoto FROM ${table}
+      WHERE ${friend < 0 ? 'event IS NULL AND' : ''} id = ? AND sender = ? AND recipient = ? AND (body<>'' OR photo IS NOT NULL)
     `).get(id, account, recipient);
     if (!message) return error(404, 'This sent message is no longer available.');
-    if (!deleting && (!replacement || replacement.length > 1000)) {
+    if (!deleting && ((!replacement && !message.hasPhoto) || replacement.length > 1000)) {
       return error(400, 'Enter a message of 1–1,000 characters.');
     }
     if (!deleting && containsSlur(replacement)) {
       return { status: 422, body: { code: 'message_flagged', error: 'Message flagged for a slur. Edit it before saving.' } };
     }
     const changed = await db.prepare(`
-      UPDATE ${table} SET body = ?, edited = 1
-      WHERE id = ? AND sender = ? AND recipient = ? AND (body <> '')
-    `).run(deleting ? '' : replacement, id, account, recipient);
+      UPDATE ${table} SET body = ?, edited = 1, photo = CASE WHEN ? THEN NULL ELSE photo END
+      WHERE id = ? AND sender = ? AND recipient = ? AND (body<>'' OR photo IS NOT NULL)
+    `).run(deleting ? '' : replacement, Number(deleting), id, account, recipient);
     if (!changed.changes) return error(404, 'This sent message is no longer available.');
     return ok({ id, body: deleting ? '' : replacement, edited: 1 });
   }
@@ -561,7 +593,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
   }
 
   async function setKudos(account, { friend, goal, week, day, liked, host }) {
-    if (!validWeek(week) || typeof goal !== 'string' || typeof liked !== 'boolean' ||
+    if (!validWeek(week) || typeof goal !== 'string' || liked !== true ||
         (host !== undefined && (!Number.isSafeInteger(host) || host <= 0))) {
       return error(400, 'Choose a resolution and week.');
     }
@@ -572,34 +604,22 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
         !visibleTracker(await trackerFor(source)).goals.some(item => item?.id === goal && typeof item.title === 'string')) {
       return error(404, 'This resolution is no longer visible.');
     }
-    if (liked) {
-      if (!resolutionDate(day) || dateKey(weekFor(parseDate(day))) !== week) {
-        return error(400, 'Choose a day in this week.');
-      }
-      const goals = await activityGoals(account, friend, week, day, day);
-      if (!goals.some(item => item.id === goal && item.host === host && item.state === 'done')) {
-        return error(400, 'Kudos are available after a check-in.');
-      }
+    if (!resolutionDate(day) || dateKey(weekFor(parseDate(day))) !== week) {
+      return error(400, 'Choose a day in this week.');
+    }
+    const goals = await activityGoals(account, friend, week, day, day);
+    if (!goals.some(item => item.id === goal && item.host === host && item.state === 'done')) {
+      return error(400, 'Kudos are available after a check-in.');
     }
     if (host !== undefined) {
-      if (liked) {
-        await db.prepare('INSERT INTO challenge_kudos VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
-          .run(host, friend, goal, week, account);
-      } else {
-        await db.prepare('DELETE FROM challenge_kudos WHERE host = ? AND recipient = ? AND goal = ? AND week = ? AND sender = ?')
-          .run(host, friend, goal, week, account);
-      }
+      await db.prepare('INSERT INTO challenge_kudos VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
+        .run(host, friend, goal, week, account);
       const { kudos } = await db.prepare('SELECT count(*) AS kudos FROM challenge_kudos WHERE host = ? AND recipient = ? AND goal = ? AND week = ?')
         .get(host, friend, goal, week);
       return ok({ kudos, liked });
     }
-    if (liked) {
-      await db.prepare('INSERT INTO resolution_kudos (owner, goal, week, sender) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
-        .run(friend, goal, week, account);
-    } else {
-      await db.prepare('DELETE FROM resolution_kudos WHERE owner = ? AND goal = ? AND week = ? AND sender = ?')
-        .run(friend, goal, week, account);
-    }
+    await db.prepare('INSERT INTO resolution_kudos (owner, goal, week, sender) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
+      .run(friend, goal, week, account);
     const { kudos } = await db.prepare('SELECT count(*) AS kudos FROM resolution_kudos WHERE owner = ? AND goal = ? AND week = ?')
       .get(friend, goal, week);
     return ok({ kudos, liked });
@@ -1062,19 +1082,19 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       FROM friendships WHERE accepted=1 AND (first_account=? OR second_account=?)
     )
     SELECT peer AS id, a.avatar IS NOT NULL AS hasAvatar, m.sent_at AS sentAt,
-      substr(m.body,1,120) AS body, m.sender=? AS own, NULL AS author
+      CASE WHEN m.body='' THEN 'Photo' ELSE substr(m.body,1,120) END AS body, m.sender=? AS own, NULL AS author
     FROM peers LEFT JOIN memberships a ON a.account=peer
     LEFT JOIN friend_message_reads r ON r.recipient=? AND r.sender=peer
     LEFT JOIN friend_messages m ON m.id=max(
       coalesce((SELECT id FROM friend_messages WHERE sender=? AND recipient=peer
-        AND id>coalesce(r.cleared_through,0) AND body<>'' ORDER BY id DESC LIMIT 1),0),
+        AND id>coalesce(r.cleared_through,0) AND (body<>'' OR photo IS NOT NULL) ORDER BY id DESC LIMIT 1),0),
       coalesce((SELECT id FROM friend_messages WHERE sender=peer AND recipient=?
-        AND id>coalesce(r.cleared_through,0) AND body<>'' ORDER BY id DESC LIMIT 1),0))
+        AND id>coalesce(r.cleared_through,0) AND (body<>'' OR photo IS NOT NULL) ORDER BY id DESC LIMIT 1),0))
     UNION ALL
-    SELECT -c.room, 0, m.sent_at, substr(m.body,1,120), m.sender=c.account, p.username
+    SELECT -c.room, 0, m.sent_at, CASE WHEN m.body='' THEN 'Photo' ELSE substr(m.body,1,120) END, m.sender=c.account, p.username
     FROM chat_members c JOIN group_messages m ON m.id=(
       SELECT g.id FROM group_messages g JOIN friend_profiles f ON f.account=g.sender
-      WHERE g.recipient=c.room AND g.id>c.cleared AND g.body<>'' ORDER BY g.id DESC LIMIT 1)
+      WHERE g.recipient=c.room AND g.id>c.cleared AND (g.body<>'' OR g.photo IS NOT NULL) ORDER BY g.id DESC LIMIT 1)
     JOIN friend_profiles p ON p.account=m.sender WHERE c.account=?
   `);
 
@@ -1295,6 +1315,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     update: (...args) => db.transaction(() => update(...args)),
     sharedResolutions: (...args) => db.transaction(() => sharedResolutions(...args), 'read'),
     weeklyShares: (...args) => db.transaction(() => weeklyShares(...args), 'read'),
+    messagePhoto: (...args) => db.transaction(() => messagePhoto(...args), 'read'),
     messages: (...args) => db.transaction(() => messages(...args), 'read'),
     unread: (...args) => db.transaction(() => unread(...args), 'read'),
     savePersonalTracker,

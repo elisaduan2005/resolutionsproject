@@ -116,7 +116,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   const messages = createFriendMessages({ api, get, accountHeader, avatar, myName: () => state?.username, onLatest(id, entry) {
     const chat = [...(state?.friends || []), ...(state?.groups || [])].find(item => item.id === id);
     if (!chat) return;
-    const preview = entry ? (entry.own ? 'You: ' : entry.username ? entry.username + ': ' : '') + entry.body.slice(0,120) : undefined;
+    const preview = entry ? (entry.own ? 'You: ' : entry.username ? entry.username + ': ' : '') + (entry.body || 'Photo').slice(0,120) : undefined;
     if (chat.sentAt === entry?.sentAt && chat.preview === preview) return;
     chat.sentAt = entry?.sentAt;
     chat.preview = preview;
@@ -595,5 +595,5 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     if (chatFriend && state) { draw(); if (chatFriend) void refresh(); }
   }
 
-  return { friends: () => state?.friends, show, openChat, openFriendPage, promptInvite, hasInvite: () => Boolean(invite) };
+  return { friends: () => state?.friends, refresh, show, openChat, openFriendPage, promptInvite, hasInvite: () => Boolean(invite) };
 }

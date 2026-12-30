@@ -65,6 +65,8 @@ test('kudos require a check-in and credit the sender for other friends', async (
   const give = day => friends.update(2, 'kudos', { friend:1, goal:goal.id, week, day, liked:true });
   assert.equal((await give('2026-12-15')).status, 400);
   assert.equal((await give(week)).status, 200);
+  assert.equal((await give(week)).body.kudos, 1);
+  assert.equal((await friends.update(2, 'kudos', { friend:1, goal:goal.id, week, day:week, liked:false })).status, 400);
   const { body } = await friends.activity(3, week, week, week);
   assert.deepEqual(body.activity[0].goals[0].kudosSenders, ['elisa']);
 });
@@ -128,4 +130,12 @@ test('challenge chats start on first send and include only the reviewed particip
   await accept(4);
   assert.equal((await chat(4,{preview:true})).body.id,null);
   assert.equal((await friends.messages(4,id)).status,404);
+  const photo = Buffer.from([255,216,255,217,255,217]).toString('base64');
+  const sent = await friends.update(2,'messages',{friend:id,photo,key:crypto.randomUUID()});
+  const image = sent.body.messages.at(-1);
+  assert.ok(image.hasPhoto);
+  assert.equal((await friends.messagePhoto(3,image.id,true)).toString('base64'),photo);
+  assert.equal(await friends.messagePhoto(4,image.id,true),undefined);
+  await friends.update(3,'clear-messages',{friend:id});
+  assert.equal(await friends.messagePhoto(3,image.id,true),undefined);
 });

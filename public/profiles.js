@@ -65,7 +65,7 @@ export function profilePicture(hasAvatar) {
   }
 }
 
-export function setupProfiles({ get, api, accountHeader, element, icon, medalTile, pendingSaves }) {
+export function setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves }) {
   const viewer = get('picture-viewer');
   function expandPhoto(image) {
     const large = viewer.querySelector('img');
@@ -143,7 +143,10 @@ export function setupProfiles({ get, api, accountHeader, element, icon, medalTil
         status.textContent = 'Saving…';
         content.inert = true;
         try {
-          await api('friends/' + action, data, headers);
+          const result = await api('friends/' + action, data, headers);
+          if (action === 'request' && version === revision) {
+            notify(result.accepted ? 'You’re now friends with @' + username + '.' : 'Friend request sent to @' + username + '.');
+          }
           if (version !== revision) return;
           if (action === 'hide-completion') {
             notify('Removed from profile.', async () => {
@@ -231,13 +234,16 @@ export function setupProfiles({ get, api, accountHeader, element, icon, medalTil
           trigger.onclick = event => { event.preventDefault(); choose(); };
         }
         photo.append(input, camera);
-      } else if (viewerName && !user.canView) {
-        const label = user.request === 'received' ? 'Accept request' : user.request === 'sent' ? 'Request sent' : 'Add friend';
-        const add = button(label, () => save('request', { username }), 'button primary');
+      } else if (!user.canView) {
+        const label = user.request === 'received' ? 'Accept request' : user.request === 'sent' ? 'Request sent' : 'Send friend request';
+        const add = button(label, async () => {
+          if (!viewerName && !await chooseUsername({ refreshPage:false })) return;
+          await save('request', { username });
+        }, 'button primary send-request');
         add.disabled = user.request === 'sent';
         actions.append(add);
       }
-      if (!viewerName) actions.append(button('Choose username', () => { location.hash = 'settings'; }));
+      if (own && !viewerName) actions.append(button('Choose username', chooseUsername));
       if (actions.childElementCount) identity.append(actions);
       const count = element('strong', '', String(friendCount));
       const friendHeader = element('div', 'friend-heading');

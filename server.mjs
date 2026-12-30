@@ -82,12 +82,16 @@ const notificationEmail = await createNotificationEmail(db, {
 });
 const friendActions = new Set(['follow', 'restore-completion', 'restore-resolution', 'hide-completion', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
 const assets = new Map([['/flowers.js', ['flowers.js', 'text/javascript']], ['/ui.js', ['ui.js', 'text/javascript']], ['/flower.svg', ['flower.svg', 'image/svg+xml']], ['/flower-unread.svg', ['flower-unread.svg', 'image/svg+xml']], ['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+assets.set('/exceljs.js', ['../node_modules/exceljs/dist/exceljs.min.js', 'text/javascript']);
+assets.set('/workbook.js', ['workbook.js', 'text/javascript']);
+assets.set('/report.css', ['report.css', 'text/css']);
 const flowerNames = new Set(['Cosmos','Daisy','Sunflower','Rose','Aster','Lily']);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const feedbackLimit = createRateLimiter(15 * 60_000);
 const ownsInbox = async id => Boolean(await db.prepare('SELECT 1 FROM feedback_owner WHERE account=?').get(id));
 const accountSession = async account => ({
   feedbackOwner: await ownsInbox(account.id),
+  username: (await db.prepare('SELECT username FROM friend_profiles WHERE account=?').get(account.id))?.username || '',
   hasAvatar: Boolean((await db.prepare('SELECT avatar IS NOT NULL AS present FROM memberships WHERE account=?').get(account.id))?.present),
   email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme, appearance: account.appearance, flower: account.flower === 'Poppy' ? 'Rose' : account.flower });
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -106,7 +110,6 @@ const json = (res, status, data, headers = {}) => {
 
 const limited = (res, seconds) => json(res, 429, { error: 'Too many sign-in attempts. Try again later.' }, { 'Retry-After': String(seconds) });
 const calendarScope = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
-const calendarConnectionScopes = calendarSyncScopes + ' ' + calendarScope;
 const calendarKey = googleEnabled ? scryptSync(GOOGLE_CLIENT_SECRET, 'resolve-calendar-credentials', 32) : null;
 
 function sealCalendarToken(token) {
@@ -242,7 +245,7 @@ async function googleAuth(req, res, url, previousToken) {
     const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     authorize.search = new URLSearchParams({
       client_id: GOOGLE_CLIENT_ID, redirect_uri: googleRedirect, response_type: 'code',
-      scope: publishing ? calendarConnectionScopes : connectingCalendar ? calendarScope : 'openid email',
+      scope: publishing ? calendarSyncScopes + ' email' : connectingCalendar ? calendarScope : 'openid email',
       state, prompt: connectingCalendar ? 'consent select_account' : 'select_account', code_challenge_method: 'S256',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     });
@@ -331,24 +334,26 @@ async function connectCalendar(res, code, flow, previousToken, cleared) {
     });
     if (!reply.ok) return failure();
     const { refresh_token: token, access_token: accessToken, scope } = await reply.json();
-    const required = publishing ? calendarConnectionScopes : calendarScope;
+    const required = publishing ? calendarSyncScopes : calendarScope;
     if (typeof token !== 'string' || !token || !required.split(' ').every(value => scope?.split(' ').includes(value))) return failure();
-    let subject;
+    let subject, destination;
     if (publishing) {
       if (!accessToken) return failure();
       const profile = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
         headers: { Authorization: 'Bearer ' + accessToken }, redirect: 'error', signal: AbortSignal.timeout(10_000),
       });
       if (!profile.ok) return failure();
-      ({ sub: subject } = await profile.json());
+      const identity = await profile.json();
+      subject = identity.sub;
+      if (identity.email_verified === true && typeof identity.email === 'string') destination = identity.email;
       if (typeof subject !== 'string' || !subject) return failure();
     }
     const connected = await db.transaction(async () => {
       const account = await activeAccount(flow.session);
       if (!account || flow.expires <= Date.now()) return false;
       if (!(await db.prepare('DELETE FROM calendar_flows WHERE state = ?').run(flow.state)).changes) return false;
-      if (publishing) await calendarSync.configure(account, subject, token);
-      await db.prepare('INSERT INTO calendar_connections VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET credential = excluded.credential')
+      if (publishing) await calendarSync.configure(account, subject, token, destination);
+      else await db.prepare('INSERT INTO calendar_connections VALUES (?, ?) ON CONFLICT(account) DO UPDATE SET credential = excluded.credential')
         .run(account, sealCalendarToken(token));
       return true;
     });
@@ -364,9 +369,23 @@ async function connectCalendar(res, code, flow, previousToken, cleared) {
 
 const calendarConnection = db.prepare('SELECT credential FROM calendar_connections WHERE account = ?');
 
+function calendarDestination(account) {
+  // Legacy connections only have a subject. Never infer the destination from an unrelated login.
+  return db.prepare(`
+    SELECT e.calendar_id, coalesce(e.destination_email, a.email) AS destination
+    FROM calendar_exports e
+    LEFT JOIN google_accounts g ON g.account=e.account AND g.subject=e.subject
+    LEFT JOIN accounts a ON a.id=g.account
+    WHERE e.account=?
+  `).get(account);
+}
+
 async function calendarIntegrationStatus(account) {
+  const target = await calendarDestination(account);
   return {
     ...await calendarSync.status(account),
+    destination:target?.destination,
+    hasCalendar:Boolean(target?.calendar_id),
     connected: Boolean(await calendarConnection.get(account)),
   };
 }
@@ -479,6 +498,13 @@ createServer(async (req, res) => {
       const { status, body } = await friends.unread(account.id, new URL(req.url, 'http://localhost').searchParams.get('week'));
       return json(res, status, body);
     }
+    if (req.method === 'GET' && path === '/api/friends/message-photo') {
+      const id = Number(new URL(req.url, 'http://localhost').searchParams.get('id'));
+      const photo = account && await friends.messagePhoto(account.id, id, new URL(req.url, 'http://localhost').searchParams.has('group'));
+      if (!photo) return json(res, 404, { error: 'Photo not found.' });
+      res.writeHead(200, { ...securityHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
+      return res.end(photo);
+    }
     if (req.method === 'GET' && path === '/api/friends/messages') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in to see messages.' });
       const parameters = new URL(req.url, 'http://localhost').searchParams;
@@ -512,6 +538,17 @@ createServer(async (req, res) => {
       const pending = hexCookie(req, oauthCookieName('link'));
       const link = pending && await db.prepare('SELECT email FROM google_links WHERE token=? AND expires>?').get(hash(pending), Date.now());
       return json(res, 200, { googleEnabled, linkEmail: link?.email });
+    }
+    if (req.method === 'GET' && path === '/calendar/resolve') {
+      const target = account && await calendarDestination(account.id);
+      if (!target?.calendar_id) return redirect(res, '/#progress');
+      const link = new URL('https://calendar.google.com/calendar/embed');
+      link.searchParams.set('src', target.calendar_id);
+      link.searchParams.set('mode', 'WEEK');
+      if (target.destination) link.searchParams.set('authuser', target.destination);
+      const dates = new URL(req.url, 'http://localhost').searchParams.get('dates');
+      if (/^\d{8}\/\d{8}$/.test(dates)) link.searchParams.set('dates', dates);
+      return redirect(res, link.href);
     }
     if (req.method === 'GET' && path === '/api/calendar/sync') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in again to manage calendar sync.' });
@@ -577,8 +614,7 @@ createServer(async (req, res) => {
       if (!data.enabled) {
         await db.prepare("DELETE FROM calendar_flows WHERE purpose = 'sync' AND session IN (SELECT token FROM sessions WHERE account = ?)").run(account.id);
       }
-      if ((data.enabled && !await calendarConnection.get(account.id)) ||
-          !await calendarSync.toggle(account.id, data.enabled)) return json(res, 200, { needsConsent: true });
+      if (!await calendarSync.toggle(account.id, data.enabled, data.restore === true)) return json(res, 200, { needsConsent: true });
       return json(res, 200, await calendarIntegrationStatus(account.id));
     }
     if (path === '/api/calendar/disconnect') {

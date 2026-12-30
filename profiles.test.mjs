@@ -77,6 +77,15 @@ test('conversation previews follow edits, deletion, membership and per-account c
   `);
   const chats = async id => (await friends.list(id, undefined, true)).body.friends;
   const send = (from,friend,body) => friends.update(from,'messages',{friend,body,key:crypto.randomUUID()});
+  const photo = Buffer.from([255,216,255,217,255,217]).toString('base64');
+  const sent = await friends.update(1,'messages',{friend:2,photo,key:crypto.randomUUID()});
+  const image = sent.body.messages.at(-1);
+  assert.ok(image.hasPhoto);
+  assert.equal((await chats(2))[0].preview,'Photo');
+  assert.equal((await friends.messagePhoto(2,image.id)).toString('base64'),photo);
+  assert.equal(await friends.messagePhoto(3,image.id),undefined);
+  await friends.update(1,'delete-message',{friend:2,id:image.id});
+  assert.equal(await friends.messagePhoto(2,image.id),undefined);
   await send(2,1,'Hello');
   const result = await send(1,2,'Good morning');
   const id = result.body.messages.at(-1).id;

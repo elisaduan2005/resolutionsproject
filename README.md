@@ -47,17 +47,17 @@ Open **Theme** in the header to choose a pastel palette. Each account starts in 
 
 ## Google Calendar
 
-In the same Google Cloud project used for Google sign-in, [enable the Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com). In Google Auth Platform under **Data Access**, add `https://www.googleapis.com/auth/calendar.events.owned.readonly` and `https://www.googleapis.com/auth/calendar.app.created`. Calendar setup uses the same OAuth client and callback URL as Google sign-in.
+In the same Google Cloud project used for Google sign-in, [enable the Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com). In Google Auth Platform under **Data Access**, add `https://www.googleapis.com/auth/calendar.app.created`. Calendar setup uses the same OAuth client and callback URL as Google sign-in.
 
-Sign in to Resolve, open the last planner tab, **Google Calendar**, and turn on **Sync with Google Calendar**. Choose a Google account and grant both permissions in the same prompt. Resolve shows up to 50 events from that account's primary calendar for the selected week and sends scheduled check-ins to a separate **Resolve** calendar in the same account.
+Open **Progress → Google Calendar**, turn on sync and choose a Google account. Resolve sends your own resolutions to a separate **Resolve** calendar. Sync includes previous dates and upcoming schedules across all filters. Flexible weekly resolutions appear on the first eligible day of the week. Check-ins logged outside a scheduled occurrence also appear on their recorded dates.
 
-Turn the switch off to pause outgoing updates. Events already synced stay in Google Calendar, and Resolve can still display events from your connected primary calendar. Flexible weekly resolutions appear on the first eligible day of the week.
+Choose **Sync now** to verify the Resolve calendar and restore missing dates, including individually cancelled dates in a scheduled series. Turn the switch off to pause updates and leave existing events in place.
 
 External Google OAuth apps in **Testing** issue Calendar refresh tokens that expire after seven days, at which point you can reconnect. For public access, set the OAuth audience to **External** and publish the app **In production**. Complete Google verification for any Calendar scopes that require it so the unverified-app user cap does not block new users. [Google OAuth audience and publishing status](https://support.google.com/cloud/answer/15549945). Changing the OAuth client secret requires calendar users to reconnect.
 
 ## Friends
 
-Sign in and open **Add friend** to choose a unique username. Send a request by username or create an invite link and use **Copy invite** to paste the message into a text. A username request becomes a friendship when the other person accepts it. An invite link opens on Weekly check-in and prompts recipients to create an account and choose a username if needed. The link expires after seven days. Open **Chat** to see your friends and pending requests.
+Choose a unique username after signing in, or choose one later in Settings. Select **Send friend request** on a profile, send a request by username or create an invite link and use **Copy invite** to paste the message into a text. A username request becomes a friendship when the other person accepts it. An invite link opens on Weekly check-in and prompts recipients to create an account and choose a username if needed. The link expires after seven days. Open **Chat** to see your friends and pending requests.
 
 In **Friend resolutions**, choose a friend from the side column and open **Manage sharing**. Check the resolutions you want that friend to see. Friends can see the title, category, and dates of the selected resolutions. Uncheck a pending resolution and save to withdraw its invitation. Once a friend accepts, use **Leave shared resolution** to leave. If the creator leaves, anyone who accepted keeps a personal copy in their planner. If an invited friend leaves, the creator and other participants keep their access. Sunflower progress cards show each person’s weekly completion for accepted shared resolutions. Individual check-in dates stay private.
 

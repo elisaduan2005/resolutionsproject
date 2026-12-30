@@ -1,3 +1,4 @@
+import { progressWorkbook } from './workbook.js';
 import { setupFlowers } from './flowers.js';
 import { ask, loading, notify } from './ui.js';
 import { tourData } from './tour-data.js';
@@ -9,7 +10,7 @@ import { medals as medalCatalog } from './medals.js';
 const designPreview = location.search === '?preview=editorial';
 const sampleApi = designPreview || location.search === '?tour=1' ? tourData(new Date(), designPreview) : null;
 const get = id => document.getElementById(id);
-const showMember = setupProfiles({ get, api, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue });
+const showMember = setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue });
 if (designPreview) {
   document.querySelector('.top .brand').href = '?preview=editorial';
   const banner = element('div','preview-note','Design preview · Sample data');
@@ -52,7 +53,7 @@ let offset = 0;
 let view = 'week';
 
 const calendarReturn = new URLSearchParams(location.search);
-let plannerTab = calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError') ? 'calendar' : 'check-in';
+let plannerTab = calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError') ? 'other-views' : 'check-in';
 let chatLink = location.hash.match(/^#chat(?:=([1-9]\d*))?$/);
 if (chatLink || location.hash === '#friends') plannerTab = 'chat';
 try {
@@ -211,39 +212,26 @@ function completionReport(start, goals, weekly = false) {
   const first = weekFor(start);
   const weekdays = Array.from({ length:7 }, (_, i) => weekdayFormat.format(addDays(first, i)));
   const days = [];
-  let count = 0, activeDays = 0, elapsed = 0;
   for (let day = start; day < end; day = addDays(day, 1)) {
     const completed = goals.filter(goal => taskStatus(day, goal) === 'done');
-    count += completed.length;
-    if (dateKey(day) <= todayKey && goals.some(goal => goal.start <= dateKey(day) && endDate(goal) >= dateKey(day))) {
-      elapsed++;
-      if (completed.length) activeDays++;
-    }
     days.push({ day, completed });
   }
-  const period = weekly ? 'week' : 'month';
-  const summary = count ? count + (count === 1 ? ' check-in' : ' check-ins') + ' this ' + period
-    : 'No check-ins yet for this ' + period + '.';
-  const activity = elapsed ? activeDays + ' of ' + elapsed + (elapsed === 1 ? ' day' : ' days') + ' with check-ins' : '';
   const title = weekly ? weekTitle(start) : monthFormat.format(start);
-  return { start, weekly, weekdays, days, summary, activity, title };
+  return { start, weekly, weekdays, days, title };
 }
 
-function completionCalendar(report, key = get('history-key')) {
-  const { weekly, weekdays, days, summary, activity } = report;
-  key.textContent = summary;
-  if (activity) key.append(element('span', '', activity));
+function completionCalendar({ weekly, weekdays, days }, exporting = false) {
   const grid = element('div', 'completion-grid' + (weekly ? ' weekly' : ''));
   if (!weekly) for (const label of weekdays) grid.append(element('small', '', label));
   for (const { day, completed } of days) {
     const label = weekFormat.format(day);
-    const button = element('button', 'completion-day');
-    button.type = 'button';
+    const button = element(exporting ? 'div' : 'button', 'completion-day');
+    if (!exporting) button.type = 'button';
     if (!weekly && day.getDate() === 1) button.style.gridColumnStart = (day.getDay() + 6) % 7 + 1;
     if (dateKey(day) === todayKey) button.setAttribute('aria-current', 'date');
     button.title = label + ' · ' + (completed.map(goal => goal.title).join(', ') || 'No check-ins');
     button.setAttribute('aria-label', button.title);
-    if (weekly) button.append(element('small', '', weekdayFormat.format(day)));
+    if (weekly || exporting) button.append(element('small', '', weekdayFormat.format(day)));
     button.append(element('strong', '', day.getDate()));
     for (const goal of completed) {
       const item = element('span', 'completion-item');
@@ -251,7 +239,7 @@ function completionCalendar(report, key = get('history-key')) {
       item.append(icon(goal.category), element('span', '', goal.title));
       button.append(item);
     }
-    button.onclick = () => {
+    if (!exporting) button.onclick = () => {
       get('history-date').textContent = label;
       const rows = completed.map(goal => {
         const row = element('li');
@@ -266,26 +254,6 @@ function completionCalendar(report, key = get('history-key')) {
   return grid;
 }
 
-function reportCSV(reports) {
-  const rows = [];
-  for (const { title, weekdays, days, summary, activity } of reports) {
-    rows.push([title, summary, activity], weekdays);
-    let week = [];
-    for (const { day, completed } of days) {
-      const column = (day.getDay() + 6) % 7;
-      if (!column && week.length) {
-        rows.push(week);
-        week = [];
-      }
-      // A day number always precedes user-entered titles, even in formula-aware spreadsheets.
-      week[column] = [day.getDate(), ...completed.map(goal => goal.title)].join('\n');
-    }
-    rows.push(week, []);
-  }
-  return rows.map(row => Array.from({ length:7 }, (_, i) =>
-    '"' + (row[i] || '').replaceAll('"', '""') + '"').join(',')).join('\r\n') + '\r\n';
-}
-
 function weekTitle(date) {
   return weekFormat.format(date) + ' – ' + weekFormat.format(addDays(date, 6));
 }
@@ -294,9 +262,8 @@ function reportPages(reports, label) {
   const pages = element('div', 'year-print');
   for (const report of reports) {
     const page = element('section');
-    const key = element('div', 'print-summary');
-    page.append(element('h1', '', report.title), element('p', '', 'Resolve · ' + label),
-      key, completionCalendar(report, key));
+    page.append(element('p', '', 'Resolve  ·  ' + label), element('h1', '', report.title),
+      completionCalendar(report, true));
     pages.append(page);
   }
   return pages;
@@ -316,13 +283,16 @@ function downloadReport(name, type, contents) {
 function visualReport(pages, title) {
   // Include only the report markup, with local styles and no scripts or remote fonts.
   const doc = document.implementation.createHTMLDocument(title);
-  doc.documentElement.className = document.documentElement.className + ' saved-report';
-  doc.documentElement.dataset.theme = document.documentElement.dataset.theme;
+  doc.documentElement.className = 'saved-report';
+  const viewport = element('meta');
+  viewport.name = 'viewport';
+  viewport.content = 'width=device-width, initial-scale=1';
+  doc.head.append(viewport);
   doc.documentElement.lang = document.documentElement.lang;
   const charset = element('meta');
   charset.setAttribute('charset', 'utf-8');
   doc.head.prepend(charset);
-  const sheet = document.querySelector('link[href="/style.css"]').sheet;
+  const sheet = document.querySelector('link[href="/report.css"]').sheet;
   const css = [...sheet.cssRules].filter(rule => rule.type !== CSSRule.IMPORT_RULE)
     .map(rule => rule.cssText).join('\n');
   doc.head.append(element('style', '', css));
@@ -362,7 +332,7 @@ function setupReportPicker() {
     get('report-months').hidden = period !== 'month';
     [...monthOptions.children].forEach((button, i) => button.setAttribute('aria-pressed', String(selected.has(i))));
     save.disabled = period === 'month' && !selected.size;
-    save.textContent = { pdf:'Print / Save as PDF', html:'Download HTML', csv:'Download CSV' }[output()];
+    save.textContent = { pdf:'Print / Save as PDF', html:'Download HTML', xlsx:'Download Excel' }[output()];
   }
   for (const tab of dialog.querySelectorAll('[data-period]')) {
     tab.onclick = () => { period = tab.dataset.period; update(); };
@@ -388,8 +358,7 @@ function setupReportPicker() {
     dialog.showModal();
   }
   get('export-report').onclick = () => open('html');
-  get('print-report').onclick = () => open('pdf');
-  save.onclick = () => {
+  save.onclick = async () => {
     const goals = personalResolutions().filter(goal => !historyFilter.value || goal.id === historyFilter.value);
     const months = Array.from({length:12}, (_, i) => i).filter(i => period === 'year' || selected.has(i));
     const reports = period === 'week' ? [completionReport(week, goals, true)]
@@ -399,8 +368,20 @@ function setupReportPicker() {
     const name = 'Resolve-Progress-' + range;
     const type = output();
     dialog.close();
-    if (type === 'csv') return downloadReport(name + '.csv', 'text/csv', '\uFEFF' + reportCSV(reports));
-    const pages = reportPages(reports, get('report-filter').textContent);
+    const label = get('report-filter').textContent;
+    if (type === 'xlsx') {
+      try {
+        await import('/exceljs.js');
+        const book = progressWorkbook(window.ExcelJS, reports, categories, label);
+        downloadReport(name + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          await book.xlsx.writeBuffer());
+      } catch (error) {
+        console.error(error);
+        notify('Could not create the Excel workbook. Please try again.');
+      }
+      return;
+    }
+    const pages = reportPages(reports, label);
     if (type === 'html') return downloadReport(name + '.html', 'text/html', visualReport(pages, name));
     document.body.append(pages);
     window.addEventListener('afterprint', () => pages.remove(), { once:true });
@@ -482,7 +463,6 @@ function render() {
   get('planner-dashboard').classList.toggle('friends-view', !daily);
   get('planner-heading').hidden = true;
   syncPlannerTabs();
-  showCalendarWeek(plannerTab === 'calendar' ? monday : null);
   friendsUI.show(daily ? 'check-in' : friendsView ? 'chat' : '', email);
   if (daily) {
     renderResolutionInvitations();
@@ -1696,6 +1676,44 @@ async function loadFeedback(before) {
   }
 }
 
+async function welcomeAccount(session) {
+  if (!session.username) await chooseUsername();
+  if (session.email === email) await friendsUI.promptInvite();
+}
+
+function chooseUsername({ refreshPage = true } = {}) {
+  const dialog = get('welcome-name');
+  const form = get('welcome-name-form');
+  const error = get('name-error');
+  const owner = email;
+  let saved = false;
+  form.reset();
+  error.textContent = '';
+  get('name-later').onclick = () => dialog.close();
+  dialog.oncancel = event => { if (form.inert) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    form.inert = true;
+    error.textContent = '';
+    try {
+      const result = await api('friends/username', { username:form.elements.username.value }, accountHeader());
+      if (email !== owner) return;
+      saved = true;
+      dialog.close();
+      notify('Welcome, @' + result.username + '!');
+      void friendsUI.refresh();
+      if (refreshPage) void showPage();
+    } catch (err) {
+      error.textContent = err.message;
+    } finally {
+      form.inert = false;
+      if (!saved) form.elements.username.select();
+    }
+  };
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener('close', () => resolve(saved), { once:true }));
+}
+
 function applySession(session) {
   get('notices').replaceChildren();
   chatPreview = undefined;
@@ -1905,10 +1923,11 @@ accountForm.onsubmit = async event => {
     await saveQueue;
     const linking = accountMode === 'link';
     if (linking) credentials.linkGoogle = true;
-    applySession(await api(linking ? 'login' : accountMode, credentials));
+    const session = await api(linking ? 'login' : accountMode, credentials);
+    applySession(session);
     accountForm.reset();
     get('account-dialog').close();
-    if (email) void friendsUI.promptInvite();
+    if (email) void welcomeAccount(session);
   } catch (error) {
     get('account-error').textContent = error.message;
   } finally {
@@ -1917,7 +1936,6 @@ accountForm.onsubmit = async event => {
   }
 };
 
-const calendarPanel = get('calendar');
 const friendsUI = createFriendsUI({
   api, get, accountHeader, showNotifications,
   onSharingChanged: () => void refreshWeeklyShares(true),
@@ -1986,10 +2004,19 @@ function openFriendNotification(type, sender) {
   }
 }
 
+let kudosTimer;
+function showKudos(message) {
+  const toast = get('kudos-celebration');
+  toast.hidden = false;
+  toast.textContent = '♥ ' + message;
+  tossConfetti(get('kudos-confetti'));
+  clearTimeout(kudosTimer);
+  kudosTimer = setTimeout(() => { toast.hidden = true; }, 4000);
+}
+
 const seenKudos = new Map();
 function celebrateKudos(account, { kudos, week }) {
-  const dialog = get('kudos-celebration');
-  if (account !== notificationAccount) dialog.close();
+  if (account !== notificationAccount) get('kudos-celebration').hidden = true;
   if (!account || !kudos || document.hidden || document.querySelector('dialog[open]')) return;
   const key = 'resolve-kudos:' + account + ':' + week;
   let seen = seenKudos.get(key) || [];
@@ -2001,9 +2028,7 @@ function celebrateKudos(account, { kudos, week }) {
   try { localStorage.setItem(key, JSON.stringify(ids)); } catch {}
   if (!fresh.length) return;
   const names = [...new Set(fresh.map(item => '@' + item.username))];
-  get('kudos-from').textContent = new Intl.ListFormat('en').format(names) + ' sent you kudos!';
-  dialog.showModal();
-  tossConfetti(get('kudos-confetti'));
+  showKudos(new Intl.ListFormat('en').format(names) + ' sent you kudos!');
 }
 
 function showNotifications(account, result) {
@@ -2075,10 +2100,6 @@ plannerTabs.forEach((tab, index) => {
   tab.onclick = () => {
     if (get('planner-page').hidden) location.hash = '';
     plannerTab = tab.getAttribute('aria-controls');
-    if (plannerTab === 'calendar' && view !== 'week') {
-      offset = weekOffset(dateKey(selectedMonth) === dateKey(monthStart(today)) ? today : selectedMonth);
-      view = 'week';
-    }
     render();
     void refreshWeeklyShares();
   };
@@ -2146,6 +2167,7 @@ function kudosButton(friend, goal, week, day) {
   button.title = 'Weekly kudos for ' + goal.title;
   button.setAttribute('aria-label', button.title);
   function update({ liked, kudos }) {
+    button.disabled = liked;
     button.setAttribute('aria-pressed', String(liked));
     button.textContent = (liked ? '♥' : '♡') + ' Kudos' + (kudos ? ' · ' + kudos : '');
   }
@@ -2158,18 +2180,17 @@ function kudosButton(friend, goal, week, day) {
     const status = get('activity-kudos-status');
     status.textContent = '';
     try {
-      const liked = button.getAttribute('aria-pressed') !== 'true';
-      const result = await api('friends/kudos', { friend, goal: goal.id, host: goal.host, week, day, liked }, accountHeader());
+      const result = await api('friends/kudos', { friend, goal: goal.id, host: goal.host, week, day, liked:true }, accountHeader());
       if (writes !== kudosWrites) return;
       update(result);
-      if (liked) scheduleMedalRefresh();
+      scheduleMedalRefresh();
       renderedActivity = undefined;
-      if (button.isConnected) status.textContent = liked ? 'Kudos sent for ' + goal.title + '.' : 'Kudos removed for ' + goal.title + '.';
+      showKudos('Kudos sent for ' + goal.title + '.');
     } catch (error) {
       if (writes === kudosWrites && button.isConnected) status.textContent = error.message;
     } finally {
       writes.delete(button);
-      button.disabled = false;
+      button.disabled = button.getAttribute('aria-pressed') === 'true';
       if (writes === kudosWrites && !writes.size) void refreshActivity();
     }
   };
@@ -2454,23 +2475,13 @@ setInterval(refreshActivity, 30_000);
 document.addEventListener('visibilitychange', refreshActivity);
 window.addEventListener('focus', refreshActivity);
 
-const calendarStatus = get('calendar-status');
-const calendarGrid = get('calendar-grid');
-const calendarScroll = get('calendar-scroll');
-const calendarDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-const calendarTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
-let calendarWeek;
-let calendarMonday;
-let calendarRequest;
-let calendarPaused = false;
-let calendarError = calendarReturn.has('calendarError')
-  ? 'Google Calendar could not connect. Try connecting again.' : '';
+const syncNow = get('sync-now');
 const syncSection = get('calendar-sync');
 const syncToggle = get('calendar-sync-toggle');
 const syncStatus = get('calendar-sync-status');
 let syncRequest;
 let syncState;
-let syncConsentError = calendarReturn.has('calendarSyncError');
+let syncConsentError = calendarReturn.has('calendarSyncError') || calendarReturn.has('calendarError');
 
 function accountHeader() {
   return { 'X-Resolve-Account': encodeURIComponent(email) };
@@ -2488,18 +2499,40 @@ async function beginCalendarConsent(path, headers) {
 
 function showSyncState(state) {
   syncState = state;
+  get('sync-destination').hidden = !state.authorized;
+  get('sync-email').textContent = state.destination || 'Google account connected';
+  get('open-resolve-calendar').hidden = !state.hasCalendar;
+  get('switch-calendar').disabled = false;
   syncToggle.checked = state.enabled;
   syncToggle.disabled = false;
-  syncStatus.textContent = state.error || (syncConsentError ? 'Google did not grant sync access. Turn sync on to try again.'
-    : state.pending ? 'Syncing scheduled check-ins…'
-    : state.enabled && !state.connected ? 'Sync is on. Turn it off and back on to connect your Google events here.'
-    : state.enabled ? 'Scheduled check-ins sync to your Resolve calendar.'
-    : state.authorized ? 'Sync is off. Events already in Google Calendar stay there.'
-    : 'Shows your Google events here and sends scheduled check-ins to a separate Resolve calendar.');
+  const link = get('calendar-event-link');
+  const receipt = state.receipt;
+  link.hidden = !state.enabled || state.pending || !receipt?.link;
+  if (!link.hidden) link.href = receipt.link;
+  get('sync-note').hidden = syncNow.hidden = !state.enabled;
+  syncNow.disabled = state.pending && !state.error;
+  syncStatus.textContent = state.error || (syncConsentError ? 'Google did not grant access. Your previous settings are unchanged.'
+    : state.pending ? 'Syncing past check-ins and scheduled dates…'
+    : state.enabled && receipt ? 'Google confirmed ' + receipt.count + ' events or series on the Resolve calendar at ' +
+      new Date(receipt.at).toLocaleString() + '.' + (receipt.restored ? ' Restored ' + receipt.restored + (receipt.restored === 1 ? ' missing date.' : ' missing dates.') : '')
+    : state.enabled ? 'Sync is on. Choose Sync now to verify events and restore missing dates.'
+    : state.authorized ? 'Sync is off. Previously synced events stay in Google Calendar.'
+    : 'Turn on sync to choose your Google account.');
 }
 
+function openCalendarSync() {
+  syncSection.showModal();
+  if (!email || !googleEnabled) {
+    syncStatus.textContent = email ? 'Google Calendar is unavailable on this server.' : 'Sign in to connect Google Calendar.';
+    return;
+  }
+  if (!syncState) syncStatus.textContent = 'Checking connection…';
+  void refreshSync();
+}
+get('open-sync').onclick = openCalendarSync;
+
 async function refreshSync() {
-  if (syncSection.hidden || plannerTab !== 'calendar' || syncRequest || document.hidden) return;
+  if (!syncSection.open || syncRequest || document.hidden) return;
   const request = Symbol();
   syncRequest = request;
   try {
@@ -2512,14 +2545,20 @@ async function refreshSync() {
   }
 }
 
-syncToggle.onchange = async () => {
+get('switch-calendar').onclick = syncNow.onclick = syncToggle.onchange = async event => {
+  const switching = event.currentTarget === get('switch-calendar');
+  get('switch-calendar').disabled = true;
+  const restore = event.currentTarget === syncNow;
   const request = Symbol();
   const headers = accountHeader();
   syncRequest = request;
   syncConsentError = false;
-  syncToggle.disabled = true;
+  syncNow.disabled = syncToggle.disabled = true;
   try {
-    const result = await api('calendar/sync', { enabled: syncToggle.checked }, headers);
+    if (restore) syncStatus.textContent = 'Checking Google Calendar for missing dates…';
+    await saveQueue;
+    if (syncRequest !== request) return;
+    const result = switching ? { needsConsent:true } : await api('calendar/sync', { enabled: syncToggle.checked, restore }, headers);
     if (syncRequest !== request) return;
     if (!result.needsConsent) { showSyncState(result); return; }
     syncStatus.textContent = 'Opening Google to approve calendar sync…';
@@ -2534,171 +2573,19 @@ syncToggle.onchange = async () => {
   }
 };
 
-function calendarBlock(event, start, end) {
-  const title = event.summary || 'Untitled event';
-  const block = element('div', 'calendar-event');
-  if (start) {
-    const time = element('time', '', calendarTime.format(start));
-    time.dateTime = start.toISOString();
-    block.append(time);
-  }
-  block.append(element('strong', '', title));
-  block.title = start ? `${title} · ${calendarTime.format(start)}–${calendarTime.format(end)}` : title;
-  return block;
-}
-
-function timedCalendarDay(column, date, events) {
-  const morning = new Date(date);
-  morning.setHours(0, 0, 0, 0);
-  const tomorrow = addDays(date, 1);
-  tomorrow.setHours(0, 0, 0, 0);
-  const minute = time => time.getHours() * 60 + time.getMinutes();
-  const entries = events.flatMap(event => {
-    const start = new Date(event.start?.dateTime);
-    if (Number.isNaN(start.getTime())) return [];
-    const suppliedEnd = new Date(event.end?.dateTime);
-    const end = suppliedEnd > start ? suppliedEnd : new Date(start.getTime() + 30 * 60_000);
-    if (start >= tomorrow || end <= morning) return [];
-    const top = start < morning ? 0 : minute(start);
-    const bottom = end >= tomorrow ? 1440 : minute(end);
-    return [{ event, start, end, top, bottom: Math.max(top + 20, bottom) }];
-  }).sort((a, b) => a.top - b.top || b.bottom - a.bottom);
-
-  let lanes = [];
-  let group = [];
-  function placeGroup() {
-    const width = 100 / lanes.length;
-    for (const entry of group) {
-      const block = calendarBlock(entry.event, entry.start, entry.end);
-      block.style.top = (entry.top / 14.4) + '%';
-      block.style.height = ((Math.min(entry.bottom, 1440) - entry.top) / 14.4) + '%';
-      block.style.left = `calc(${entry.lane * width}% + 2px)`;
-      block.style.width = `calc(${width}% - 4px)`;
-      column.append(block);
-    }
-  }
-  for (const entry of entries) {
-    if (group.length && lanes.every(end => end <= entry.top)) {
-      placeGroup();
-      lanes = [];
-      group = [];
-    }
-    const free = lanes.findIndex(end => end <= entry.top);
-    entry.lane = free === -1 ? lanes.length : free;
-    lanes[entry.lane] = entry.bottom;
-    group.push(entry);
-  }
-  if (group.length) placeGroup();
-}
-
-function drawCalendar(events) {
-  const days = Array.from({ length: 7 }, (_, index) => addDays(calendarMonday, index));
-  const headings = days.map(day => element('div', dateKey(day) === todayKey ? 'calendar-date today' : 'calendar-date', calendarDay.format(day)));
-  const allDay = days.map(day => {
-    const cell = element('div', 'calendar-all-day');
-    const key = dateKey(day);
-    for (const event of events) {
-      const start = event.start?.date;
-      const end = event.end?.date;
-      if (start && start <= key && (end ? key < end : key === start)) cell.append(calendarBlock(event));
-    }
-    return cell;
-  });
-  const hours = element('div', 'calendar-hours');
-  for (let hour = 0; hour < 24; hour++) {
-    const label = new Date(2026, 0, 1, hour);
-    hours.append(element('div', 'calendar-hour', calendarTime.format(label)));
-  }
-  const columns = days.map((day, index) => {
-    const column = element('section', dateKey(day) === todayKey ? 'calendar-day today' : 'calendar-day');
-    column.setAttribute('aria-label', headings[index].textContent);
-    timedCalendarDay(column, day, events);
-    return column;
-  });
-  calendarGrid.replaceChildren(element('div', 'calendar-gutter'), ...headings,
-    element('div', 'calendar-all-day-label', 'All day'), ...allDay, hours, ...columns);
-}
-
-function showCalendar({ connected, events = [], more, expired }) {
-  const reveal = connected && calendarScroll.hidden;
-  calendarScroll.hidden = !connected;
-  if (connected) {
-    drawCalendar(events);
-    if (reveal) calendarScroll.scrollTop = 8 * calendarGrid.querySelector('.calendar-hour').offsetHeight;
-  } else calendarGrid.replaceChildren();
-  if (connected) calendarError = '';
-  if (expired) {
-    calendarError = 'Calendar access expired.';
-    void refreshSync();
-  }
-  calendarStatus.textContent = calendarError || (connected
-    ? more ? 'Showing the first 50 events.' : events.length ? '' : 'No events this week.'
-    : '');
-}
-
-async function refreshCalendar() {
-  if (!calendarWeek || calendarPanel.hidden || calendarRequest || calendarPaused || document.hidden) return;
-  const request = Symbol();
-  calendarRequest = request;
-  try {
-    const result = await api('calendar?' + calendarWeek, undefined, accountHeader());
-    if (calendarRequest === request) showCalendar(result);
-  } catch (error) {
-    if (calendarRequest !== request) return;
-    if (error.status === 401) {
-      calendarPaused = true;
-      showCalendar({ connected: false });
-    }
-    calendarStatus.textContent = error.message;
-  } finally {
-    if (calendarRequest === request) calendarRequest = undefined;
-  }
-}
-
 function resetCalendar() {
-  calendarWeek = undefined;
-  calendarRequest = undefined;
-  calendarPaused = false;
-  showCalendar({ connected: false });
+  syncSection.close();
+  get('sync-destination').hidden = true;
+  get('sync-email').textContent = '';
   syncRequest = undefined;
   syncState = undefined;
   syncToggle.checked = false;
-  syncToggle.disabled = true;
+  get('sync-note').hidden = get('calendar-event-link').hidden = syncNow.hidden = syncToggle.disabled = true;
   syncStatus.textContent = '';
 }
 
-function showCalendarWeek(monday) {
-  calendarPanel.hidden = !monday;
-  syncSection.hidden = !monday || !email || !googleEnabled;
-  if (!monday || !email || !googleEnabled) {
-    calendarWeek = undefined;
-    calendarRequest = undefined;
-    if (monday) {
-      calendarStatus.textContent = email ? 'Google Calendar is unavailable on this server.' : 'Sign in to connect Google Calendar.';
-    }
-    return;
-  }
-  const start = new Date(monday);
-  start.setHours(0, 0, 0, 0);
-  const end = addDays(monday, 7);
-  end.setHours(0, 0, 0, 0);
-  const week = new URLSearchParams({ start: start.toISOString(), end: end.toISOString() }).toString();
-  if (calendarWeek === week) return;
-  calendarWeek = week;
-  calendarMonday = monday;
-  calendarRequest = undefined;
-  calendarGrid.replaceChildren();
-  calendarScroll.hidden = true;
-  if (calendarError) calendarStatus.textContent = calendarError;
-  else loading(calendarStatus, 'Loading calendar');
-  refreshCalendar();
-  refreshSync();
-}
-
-setInterval(refreshCalendar, 60_000);
 setInterval(refreshWeeklyShares, 30_000);
 document.addEventListener('visibilitychange', refreshWeeklyShares);
-document.addEventListener('visibilitychange', refreshCalendar);
 setInterval(refreshSync, 60_000);
 setInterval(() => { if (syncState?.pending) refreshSync(); }, 5_000);
 document.addEventListener('visibilitychange', refreshSync);
@@ -2766,12 +2653,13 @@ api('session').then(session => {
   document.body.classList.remove('checking-session');
   return session;
 })
-  .then(session => {
+  .then(async session => {
     themePicker.disabled = false;
     get('account').disabled = false;
     for (const button of get('welcome').querySelectorAll('button')) button.disabled = false;
 
     if (startTour) return startTour();
+    if (session.email && !sampleApi && !session.username) await chooseUsername();
     const googleError = new URLSearchParams(location.search).get('googleError');
     if (!email && new URLSearchParams(location.search).has('linkGoogle')) {
       openAccount(session.linkEmail ? 'link' : 'login');
@@ -2790,7 +2678,8 @@ api('session').then(session => {
       if (email) void friendsUI.promptInvite();
       else openAccount('register');
     }
-    if (calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError')) {
+    if (calendarReturn.has('calendar') || syncConsentError) {
+      if (email) openCalendarSync();
       history.replaceState(null, '', '/');
     }
   })

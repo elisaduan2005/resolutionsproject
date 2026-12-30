@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { addDays, dateKey, endDate, occurrenceKey, parseDate, repeatStep, weekFor } from './public/schedule.js';
+import { checkInCount, addDays, dateKey, endDate, occurrenceKey, parseDate, repeatStep, weekFor } from './public/schedule.js';
 
 const scope = 'https://www.googleapis.com/auth/calendar.app.created';
 export const calendarSyncScopes = 'openid ' + scope;
 const calendarApi = 'https://www.googleapis.com/calendar/v3/calendars';
 const fingerprint = value => createHash('sha256').update(value).digest('hex');
 
-function scheduleEvents({ goals }) {
+export function scheduleEvents({ goals, checks }) {
   const desired = new Map();
   for (const goal of goals) {
     if (typeof goal?.id !== 'string' || typeof goal.title !== 'string' ||
@@ -18,7 +18,7 @@ function scheduleEvents({ goals }) {
     const add = (part, date, interval, through = last) => {
       const key = fingerprint(JSON.stringify([goal.id, part]));
       const day = dateKey(date);
-      if (day > last) return;
+      if (day > through) return;
       const count = Math.floor((Date.parse(through) - Date.parse(day)) / 86_400_000 / interval) + 1;
       const event = {
         summary: goal.title,
@@ -32,6 +32,19 @@ function scheduleEvents({ goals }) {
       } };
       desired.set(key, event);
     };
+    // Backfill logged dates outside the recurring series without duplicating scheduled days.
+    const history = checks?.[goal.id];
+    for (const [field, value] of Object.entries(history || {})) {
+      const day = field.startsWith('day:') ? field.slice(4) : value;
+      if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+      const date = parseDate(day);
+      const monday = dateKey(weekFor(date));
+      if (dateKey(date) !== day || !checkInCount(history, day, monday)) continue;
+      const scheduled = !goal.repeat || goal.repeat === 'flex'
+        ? day >= goal.start && day <= last && (day === goal.start || day === monday)
+        : occurrenceKey(goal, date, last);
+      if (!scheduled) add('logged:' + day, date, 1, day);
+    }
     if (!goal.repeat || goal.repeat === 'flex') {
       const monday = weekFor(start);
       if (dateKey(monday) !== goal.start) {
@@ -53,6 +66,13 @@ function scheduleEvents({ goals }) {
   return desired;
 }
 
+function isScheduledDate(event, day) {
+  const rule = event.recurrence[0]?.match(/INTERVAL=(\d+);COUNT=(\d+)/);
+  if (!rule) return false;
+  const index = (Date.parse(day) - Date.parse(event.start.date)) / 86_400_000 / Number(rule[1]);
+  return Number.isInteger(index) && index >= 0 && index < Number(rule[2]);
+}
+
 export async function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken, sealCalendarToken, enabled }) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS calendar_exports (
@@ -72,6 +92,12 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
       UPDATE calendar_exports SET revision = revision + 1 WHERE account = NEW.id AND enabled = 1;
     END;
   `);
+  const columns = await db.prepare('PRAGMA table_info(calendar_exports)').all();
+  for (const field of ['restore_revision INTEGER', 'receipt TEXT', 'destination_email TEXT']) {
+    if (!columns.some(column => column.name === field.split(' ')[0])) {
+      await db.exec('ALTER TABLE calendar_exports ADD COLUMN ' + field);
+    }
+  }
   const get = db.prepare('SELECT * FROM calendar_exports WHERE account = ?');
   let sweeping = false;
 
@@ -82,24 +108,25 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
       authorized: Boolean(job?.credential),
       pending: Boolean(job?.enabled && job.revision !== job.synced_revision),
       error: job?.error || '',
+      receipt: job?.receipt ? JSON.parse(job.receipt) : null,
     };
   }
 
-  async function configure(account, subject, token) {
+  async function configure(account, subject, token, destination = null) {
     await db.prepare(`
-      INSERT INTO calendar_exports (account, subject, credential) VALUES (?, ?, ?)
+      INSERT INTO calendar_exports (account, subject, credential, destination_email) VALUES (?, ?, ?, ?)
       ON CONFLICT(account) DO UPDATE SET
       calendar_id = CASE WHEN subject = excluded.subject THEN calendar_id ELSE NULL END,
-      subject = excluded.subject, credential = excluded.credential, enabled = 1,
+      destination_email = excluded.destination_email, subject = excluded.subject, credential = excluded.credential, enabled = 1, receipt = NULL, restore_revision = NULL,
       revision = revision + 1, retry_at = 0, error = NULL
-    `).run(account, subject, sealCalendarToken(token));
+    `).run(account, subject, sealCalendarToken(token), destination);
   }
 
-  async function toggle(account, turnOn) {
+  async function toggle(account, turnOn, restore = false) {
     if (turnOn && !(await get.get(account))?.credential) return false;
     await db.prepare(`
-      UPDATE calendar_exports SET enabled = ?, revision = revision + 1, retry_at = 0, error = NULL WHERE account = ?
-    `).run(Number(turnOn), account);
+      UPDATE calendar_exports SET enabled = ?, restore_revision = CASE WHEN ? THEN revision + 1 END, revision = revision + 1, retry_at = 0, error = NULL WHERE account = ?
+    `).run(Number(turnOn), Number(turnOn && restore), account);
     if (turnOn) kick();
     return true;
   }
@@ -144,28 +171,33 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
       }
 
       const eventsUrl = calendarApi + '/' + encodeURIComponent(calendar) + '/events';
-      const list = new URL(eventsUrl);
-      list.searchParams.set('privateExtendedProperty', 'resolveSync=1');
-      list.searchParams.set('fields', 'nextPageToken,items(id,extendedProperties/private)');
-      const remote = [];
-      let page;
-      do {
-        if (!await current()) return;
-        if (page) list.searchParams.set('pageToken', page);
-        const response = await google(list);
-        if (response.status === 404 || response.status === 410) {
-          await db.prepare('UPDATE calendar_exports SET calendar_id = NULL WHERE account = ? AND calendar_id = ? AND credential = ?')
-            .run(job.account, calendar, job.credential);
-          throw new Error('Calendar removed');
-        }
-        if (!response.ok) throw new Error('Calendar listing failed');
-        const result = await response.json();
-        remote.push(...(result.items || []));
-        page = result.nextPageToken;
-      } while (page);
-
+      async function listEvents() {
+        // Cancelled instances can lack private properties. Match them by their managed parent.
+        const list = new URL(eventsUrl);
+        list.searchParams.set('fields', 'nextPageToken,items(id,status,recurringEventId,originalStartTime,start,htmlLink,extendedProperties/private)');
+        const events = [];
+        let page;
+        do {
+          if (page) list.searchParams.set('pageToken', page);
+          const response = await google(list);
+          if (response.status === 404 || response.status === 410) {
+            await db.prepare('UPDATE calendar_exports SET calendar_id = NULL WHERE account = ? AND calendar_id = ? AND credential = ?')
+              .run(job.account, calendar, job.credential);
+            throw new Error('Calendar removed');
+          }
+          if (!response.ok) throw new Error('Calendar listing failed');
+          const result = await response.json();
+          events.push(...(result.items || []));
+          page = result.nextPageToken;
+        } while (page);
+        return events;
+      }
+      const remote = await listEvents();
       const desired = scheduleEvents(JSON.parse(job.tracker));
+      const expected = new Set(desired.keys());
+      const parents = new Map();
       for (const event of remote) {
+        if (event.recurringEventId || event.status === 'cancelled') continue;
         const properties = event.extendedProperties?.private;
         if (properties?.resolveSync !== '1') continue;
         if (!await current()) return;
@@ -175,6 +207,7 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
           const response = await google(eventUrl, 'DELETE');
           if (!response.ok && ![404, 410].includes(response.status)) throw new Error('Event deletion failed');
         } else {
+          parents.set(event.id, replacement);
           if (properties.resolveVersion !== replacement.extendedProperties.private.resolveVersion) {
             const response = await google(eventUrl, 'PATCH', replacement);
             if (!response.ok) throw new Error('Event update failed');
@@ -187,10 +220,37 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
         const response = await google(eventsUrl, 'POST', event);
         if (!response.ok) throw new Error('Event creation failed');
       }
+      const missing = remote.filter(event => event.status === 'cancelled' && parents.has(event.recurringEventId));
+      const restored = new Set();
+      if (job.restore_revision) {
+        for (const event of missing) {
+          if (!await current()) return;
+          const day = event.originalStartTime?.date;
+          const parent = parents.get(event.recurringEventId);
+          if (!day || !isScheduledDate(parent, day)) continue;
+          const response = await google(eventsUrl + '/' + encodeURIComponent(event.id), 'PATCH', {
+            status:'confirmed', summary:parent.summary, start:{ date:day },
+            end:{ date:dateKey(addDays(parseDate(day), 1)) }, transparency:'transparent'
+          });
+          if (!response.ok) throw new Error('Date restoration failed');
+          restored.add(event.id);
+        }
+      }
+      const verified = await listEvents();
+      const synced = verified.filter(event => !event.recurringEventId && event.status !== 'cancelled' &&
+        event.extendedProperties?.private?.resolveSync === '1' && expected.has(event.extendedProperties.private.resolveKey));
+      if (new Set(synced.map(event => event.extendedProperties.private.resolveKey)).size !== expected.size ||
+          verified.some(event => event.status === 'cancelled' && restored.has(event.id))) {
+        throw new Error('Calendar verification failed');
+      }
+      const receipt = JSON.stringify({ count:expected.size, restored:restored.size, at:Date.now(),
+        link:synced.find(event => event.htmlLink?.startsWith('https://www.google.com/calendar/') ||
+          event.htmlLink?.startsWith('https://calendar.google.com/'))?.htmlLink });
       await db.prepare(`
-        UPDATE calendar_exports SET synced_revision = ?, retry_at = 0, error = NULL
+        UPDATE calendar_exports SET synced_revision = ?, retry_at = 0, error = NULL, receipt = ?,
+          restore_revision = CASE WHEN restore_revision > ? THEN restore_revision END
         WHERE account = ? AND credential = ? AND enabled = 1
-      `).run(job.revision, job.account, job.credential);
+      `).run(job.revision, receipt, job.revision, job.account, job.credential);
     } catch {
       await db.prepare(`
         UPDATE calendar_exports SET retry_at = ?, error = ?
