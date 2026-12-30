@@ -48,6 +48,16 @@ export function tourData(today, editorial = false) {
     }));
     return (path, data) => {
       const [route, query] = path.split('?');
+      if (route === 'friends/edit-message' || route === 'friends/delete-message') {
+        const index = messages.findIndex(message => message.own && message.id === data.id);
+        if (index < 0) return {};
+        if (route === 'friends/delete-message') {
+          messages.splice(index, 1);
+          return {};
+        }
+        messages[index] = { ...messages[index], body:data.body, edited:true };
+        return structuredClone(messages[index]);
+      }
       if (route === 'tracker') responses.session.tracker = structuredClone(data);
       const tracker = responses.session.tracker;
       if (route === 'friends/restore-resolution') {
@@ -79,7 +89,8 @@ export function tourData(today, editorial = false) {
       if (route === 'friends/member') {
         const handle = new URLSearchParams(query).get('username') || username;
         return { username:handle, viewerName:username, own:handle === username, canView:true,
-          friends:friends.map(f => f.username), friendCount:friends.length, pending:[],
+          friends:friends.map(f => f.username === handle ? username : f.username), friendCount:friends.length, pending:[],
+          medals:responses['friends/challenge-medals'].collection.map(medal => medal.id),
           goals:tracker.goals, completed, since:Math.floor(addDays(today,-90).getTime()/1000) };
       }
       return structuredClone(responses[route] ?? {});

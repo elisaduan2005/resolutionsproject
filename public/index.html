@@ -74,9 +74,26 @@
     </div>
     <div class="header-actions">
       <nav class="utility-icons" aria-label="Account tools">
-      <a href="#add-friend" id="add-friend" class="button outline" aria-label="Add friend" title="Add friend">
+      <div id="friend-shortcut">
+      <a aria-expanded="false" aria-controls="request-preview" href="#add-friend" id="add-friend" class="button outline" aria-label="Add friend" title="Add friend">
+        <span id="friend-request-count" hidden></span>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 20v-2a6 5 0 0 0-12 0v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M19 8v6m-3-3h6"/></svg>
       </a>
+        <section id="request-preview" hidden aria-label="Friend requests">
+          <div class="request-bars">
+            <details id="friend-incoming" class="friend-request-panel">
+              <summary>Incoming friend requests <span></span></summary>
+              <ul class="friends-list"></ul>
+            </details>
+            <details id="friend-outgoing" class="friend-request-panel">
+              <summary>Outgoing friend requests <span></span></summary>
+              <ul class="friends-list"></ul>
+            </details>
+          </div>
+          <p id="request-status" role="status"></p>
+          <button id="open-add-friend" type="button" class="button outline">+ Add friend</button>
+        </section>
+      </div>
       <a href="#medals" id="medals-button" class="button outline" aria-label="Medals" title="Medals">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
           <path d="M9 10 4 2h5l4 7m2 1 5-8h-5l-3 5"/><circle cx="12" cy="15.5" r="6.5"/><path fill="currentColor" stroke="none" d="m12 11.5 1.2 2.5 2.8.4-2 2 .5 2.8-2.5-1.3-2.5 1.3.5-2.8-2-2 2.8-.4Z"/>
@@ -98,6 +115,9 @@
         </svg>Settings</a>
       </nav>
     </div>
+      <button id="sign-out" type="button" class="button outline" aria-label="Sign out" title="Sign out" hidden>
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5"/></svg>
+      </button>
       <button id="account" class="button outline" type="button">Sign in</button>
     </div>
   </div>
@@ -114,7 +134,9 @@
         <h2 id="progress-heading">Daily progress</h2>
         <div id="flower" class="flower">
           <svg viewBox="0 0 160 144" aria-hidden="true">
-            <defs><path id="petal" d="M80 51 C73 45 58 26 66 16 Q69 9 77 12 Q86 5 92 15 C100 25 87 45 80 51Z"/></defs>
+            <defs><linearGradient id="dry-petal" x2=".25" y2="1">
+              <stop stop-color="#67524e"/><stop offset=".36" stop-color="#af8988"/><stop offset=".74" stop-color="#d2b5aa"/><stop offset="1" stop-color="#805547"/>
+            </linearGradient></defs>
             <g class="flower-stars" fill="currentColor">
               <path d="M27 38q0 9 8 9-8 0-8 9 0-9-8-9 8 0 8-9M131 62q0 7 7 7-7 0-7 7 0-7-7-7 7 0 7-7M119 13q0 6 5 6-5 0-5 6 0-6-5-6 5 0 5-6"/>
               <circle cx="40" cy="25" r="2"/><circle cx="26" cy="88" r="2"/><circle cx="121" cy="101" r="1.8"/>
@@ -124,13 +146,20 @@
               <path class="flower-stem" d="M80 128 Q88 94 80 50"/>
               <path class="flower-leaf" d="M80 104Q58 105 53 84Q72 84 80 104ZM80 113Q83 95 104 93Q102 111 80 113Z"/>
               <g class="flower-head">
-                <g class="flower-petals">
-                  <use href="#petal"/><use href="#petal" transform="rotate(60 80 50)"/>
-                  <use href="#petal" transform="rotate(120 80 50)"/><use href="#petal" transform="rotate(180 80 50)"/>
-                  <use href="#petal" transform="rotate(240 80 50)"/><use href="#petal" transform="rotate(300 80 50)"/>
+                <g class="flower-petals"></g>
+                <g class="dry-bloom" transform="translate(80 50)">
+                  <path fill="#675249" d="M-10 0Q-22 5-19 24L-14 19Q-11 26-9 31Q4 18 5 6L16 20Q15 0 6-4Z"/>
+                  <ellipse cy="3" rx="11" ry="7" fill="#584038"/>
+                  <g fill="url(#dry-petal)" stroke="#785752" stroke-width=".75">
+                    <path d="M-4-3Q-26-2-29 17Q-29 22-34 22Q-24 28-20 17Q-17 11-4 6Z"/>
+                    <path d="M2-3Q20-6 24 13Q25 20 29 18Q24 27 18 19Q16 12 5 9Z"/>
+                    <path d="M-6 0C-26 10-15 30-23 33Q-15 36-12 29Q-11 17-1 8Z"/>
+                    <path d="M4 1C19 8 9 28 17 30Q7 33 5 21L-2 6Z"/>
+                    <path d="M-4 2C-15 17-5 27-9 36L-3 33L0 35Q9 19 4 5Z"/>
+                  </g>
+                  <path fill="none" stroke="#865e57" opacity=".7" d="M-2 7Q-6 15-3 29M-10 6Q-16 12-16 24M6 5Q11 12 10 22M12 3Q20 7 21 16"/>
+                  <path fill="#626549" d="M-15 1Q-6-6 2-5L9-9L7-4L16 1L5 0L0 8L-4 1Z"/>
                 </g>
-                <circle class="flower-center" cx="80" cy="50" r="11"/>
-                <path class="flower-center-detail" d="M77 48h.1m5 0h.1m-4 4h.1m5 1h.1"/>
               </g>
             </g>
           </svg>
@@ -144,10 +173,10 @@
         <div><h2 id="planner-heading">Check-in</h2><p id="week-label"></p></div>
         <div class="planner-actions">
         <div id="date-controls" class="week-controls">
-          <label class="date-picker" title="Choose date">
+          <button type="button" data-date="jump-date" aria-label="Choose date" aria-haspopup="dialog" class="date-picker" title="Choose date">
             <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2"/></svg>
-            <input id="jump-date" type="date" aria-label="Choose date">
-          </label>
+            </button>
+            <input id="jump-date" type="hidden">
           <button id="previous" class="button outline arrow" aria-label="Previous week">‹</button>
           <button id="current" class="button outline">Today</button>
           <button id="next" class="button outline arrow" aria-label="Next week">›</button>
@@ -164,6 +193,15 @@
         <button type="button" data-view="year" aria-pressed="false">Year</button>
       </div>
       <select id="history-filter" aria-label="Filter by resolution" hidden></select>
+      <div class="report-actions">
+        <button id="export-report" aria-haspopup="dialog" type="button" class="button outline">
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          <span>Export</span>
+        </button>
+        <button id="print-report" aria-haspopup="dialog" type="button" class="button outline" title="Print or save report as PDF" aria-label="Print or save report as PDF">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 13h12v8H6zM17 10.5h1"/></svg>
+        </button>
+      </div>
       </div>
       <div id="check-in" role="tabpanel" aria-labelledby="check-in-tab">
     <section id="resolution-invitations" tabindex="-1" class="resolution-invitations" aria-labelledby="resolution-invitations-heading" hidden>
@@ -203,12 +241,8 @@
           </div>
           <p id="friends-status" role="status"></p>
           <button id="friends-sign-in" class="button outline" type="button" hidden>Sign in</button>
-          <section id="friend-incoming" class="friend-request-panel" aria-labelledby="friend-requests-heading" hidden>
-            <h3 id="friend-requests-heading">Friend requests</h3>
-            <ul class="friends-list"></ul>
-          </section>
           <div class="friends-layout">
-            <aside class="friends-sidebar" aria-label="Friends and requests">
+            <aside class="friends-sidebar" aria-label="Friends">
               <div class="chat-tools">
               <svg class="search-symbol" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
               <input id="chat-search" type="search" placeholder="Search chats" aria-label="Search friends or groups">
@@ -221,7 +255,6 @@
               <ul id="groups-list" class="friends-list"></ul>
               <h3 id="friends-title">Friends</h3>
               <ul id="friends-list" class="friends-list"></ul>
-              <section id="friend-outgoing" hidden><h3>Sent requests</h3><ul class="friends-list"></ul></section>
             </aside>
             <div id="friend-chat-content">
               <div class="chat-heading">
@@ -268,10 +301,10 @@
           <div id="my-daily-ring"></div>
           <div><h2 id="activity-date"></h2></div>
           <div id="activity-controls" class="week-controls" aria-label="Activity date" hidden>
-            <label class="date-picker" title="Choose activity date">
+            <button type="button" data-date="activity-picker" aria-label="Choose activity date" aria-haspopup="dialog" class="date-picker" title="Choose activity date">
             <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15h2"/></svg>
-            <input id="activity-picker" type="date" aria-label="Choose activity date">
-          </label>
+            </button>
+            <input id="activity-picker" type="hidden">
             <button id="activity-previous" class="button outline arrow" type="button" aria-label="Previous day">‹</button>
             <button id="activity-current" class="button outline" type="button">Today</button>
             <button id="activity-next" class="button outline arrow" type="button" aria-label="Next day">›</button>
@@ -324,7 +357,7 @@
     <details><summary>Accounts and privacy</summary><p>Sign in to use your account across devices. New personal resolutions are visible to friends by default. Turn on <b>Private</b> beside a resolution to hide it from your friends’ activity feed.</p></details>
     <details><summary>Friends and shared resolutions</summary><p>Use the person-plus icon to choose a username and add friends by username or invite link. In <b>Friends</b>, see daily progress and give weekly kudos for completed tasks. Under <b>Check-in</b>, select <b>Add resolution</b> and invite friends. Your resolution stays personal until a friend accepts. To invite more friends or cancel pending invitations, select the resolution and edit it. Find daily group progress in Friends.</p></details>
     <details><summary>Messages and groups</summary><p>Select a friend’s name in Messages or select the group icon beside search and choose at least two friends. Use the pencil or trash icon on your messages. Open the three-dot menu to rename or leave a group. Only its creator can delete it for everyone.</p></details>
-    <details><summary>Medals, calendar, and settings</summary><p>Open the medal icon to see what you’ve earned and how to unlock more. Use <b>Google Calendar</b> to connect your calendar. Open your profile menu and select <a href="#settings">Settings</a>, where you can update your profile, choose a theme, or sign out.</p></details>
+    <details><summary>Medals, calendar, and settings</summary><p>Open the medal icon to see what you’ve earned and how to unlock more. Use <b>Google Calendar</b> to connect your calendar. Open your profile menu and select <a href="#settings">Settings</a>, where you can update your profile or choose a theme. Use <b>Sign out</b> at the top right to leave your account.</p></details>
   </section>
 </main>
 <main id="settings-page" class="utility-page" hidden>
@@ -345,7 +378,20 @@
     <p id="profile-status" role="status"></p>
   </section>
   <section class="card theme-picker">
+    <h2>Check-in flower</h2>
+    <fieldset id="flowers"><legend>Choose the flower you grow each day.</legend></fieldset>
+    <p role="status" id="flower-status"></p>
+  </section>
+  <section class="card theme-picker">
     <h2>Theme</h2>
+    <div class="theme-options">
+        <fieldset id="appearance">
+          <legend>Appearance</legend>
+          <label><input type="radio" name="appearance" value="light" checked>Light</label>
+          <label><input type="radio" name="appearance" value="dark">Dark</label>
+          <label><input type="radio" name="appearance" value="auto">Automatic</label>
+        </fieldset>
+        <p class="mode-note">Automatic uses dark mode from 8 PM to 7 AM, local time.</p>
         <fieldset id="themes">
           <legend>Color palette</legend>
           <label><input type="radio" name="theme" value="white" checked><span class="swatch white"></span>White</label>
@@ -356,6 +402,7 @@
           <label><input type="radio" name="theme" value="peach"><span class="swatch peach"></span>Peach</label>
         </fieldset>
     <p id="theme-status" role="status"></p>
+    </div>
   </section>
   <section class="card" id="feedback-inbox" hidden>
     <h2>Feedback inbox</h2>
@@ -367,7 +414,6 @@
   <section class="card" id="settings-actions" hidden>
     <h2>Account</h2>
     <div class="dialog-actions">
-      <button id="sign-out" class="button outline">Sign out</button>
       <button id="delete-account" type="button" class="button danger">Delete account</button>
     </div>
     <p id="settings-error" role="alert"></p>
@@ -400,8 +446,9 @@
   </div>
   <form id="friend-profile-form" class="friend-form" hidden>
     <h2>Choose your username</h2>
-    <label>Your username<input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="friend-name-help"></label>
-    <p id="friend-name-help">Use 3–24 letters, numbers, or underscores.</p>
+    <p>Friends can find you on Resolve with this name.</p>
+    <label>Your username<span class="handle-field"><input placeholder="your_name" name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="friend-name-help"></span></label>
+    <p id="friend-name-help" aria-live="polite">Use 3–24 letters, numbers, or underscores.</p>
     <div class="friend-buttons">
       <button class="button primary" type="submit">Save username</button>
       <button class="button outline" type="button" id="cancel-handle">Cancel</button>
@@ -536,8 +583,8 @@
       <label><input type="radio" name="duration" value="custom"><span>Custom</span></label>
     </fieldset>
     <div class="goal-dates">
-      <label>Start date<input name="start" type="date" required></label>
-      <label id="end-field">End date<input name="end" type="date" required></label>
+      <label>Start date<input name="start" type="hidden"><button class="date-field" data-date="start" type="button" aria-haspopup="dialog"></button></label>
+      <label id="end-field">End date<input name="end" type="hidden"><button class="date-field" data-date="end" type="button" aria-haspopup="dialog"></button></label>
     </div>
     <div class="repeat-row">
     <fieldset class="choice-group"><legend>Repeat</legend>
@@ -603,7 +650,7 @@
   <form id="join-invite-form">
     <div class="dialog-heading"><h2 id="join-invite-heading">Join your friend on Resolve</h2><button type="button" class="close" aria-label="Close">×</button></div>
     <p id="join-invite-description"></p>
-    <label id="join-invite-username">Choose a username<input name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="join-invite-help"></label>
+    <label id="join-invite-username">Choose a username<span class="handle-field"><input placeholder="your_name" name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="join-invite-help"></span></label>
     <p id="join-invite-help">Use 3–24 letters, numbers, or underscores.</p>
     <p id="join-invite-error" role="alert"></p>
     <div class="dialog-actions"><button class="button primary" type="submit">Accept invite</button></div>
@@ -627,28 +674,80 @@
       </div>
     </form>
   </dialog>
-  <dialog id="friend-message-edit-dialog" aria-labelledby="friend-message-edit-title">
-    <form id="friend-message-edit-form" method="dialog">
-      <h2 id="friend-message-edit-title">Edit message</h2>
-      <label for="friend-message-edit-body">Message</label>
-      <textarea id="friend-message-edit-body" rows="3" maxlength="1000" aria-describedby="friend-message-edit-error" autofocus></textarea>
-      <p id="friend-message-edit-error" role="alert"></p>
-      <div class="dialog-actions">
-        <button class="button outline" value="cancel" formnovalidate>Cancel</button>
-        <button id="friend-message-edit-save" class="button primary" value="save">Save</button>
+  <template id="inline-message-editor">
+    <form id="friend-message-edit-form">
+      <textarea id="friend-message-edit-body" aria-label="Edit message" rows="1" required maxlength="1000" aria-describedby="friend-message-edit-error"></textarea>
+      <div id="friend-message-edit-error" role="alert"></div>
+      <div class="edit-controls">
+        <span>Esc to cancel · Enter to save</span>
+        <button type="button" class="button outline">Cancel</button>
+        <button type="submit" class="button primary">Save</button>
       </div>
     </form>
+  </template>
+  <dialog id="picture-viewer" aria-label="Expanded profile picture">
+    <img alt="Profile picture">
+    <button type="button" class="close" aria-label="Close picture">×</button>
   </dialog>
   <dialog id="keep-resolution-dialog" aria-labelledby="keep-resolution-title" aria-describedby="keep-resolution-description">
     <form method="dialog">
+      <span class="decision-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM3 15V5a2 2 0 0 1 2-2h10"/></svg></span>
       <h2 id="keep-resolution-title"></h2>
       <p id="keep-resolution-description"></p>
       <div class="dialog-actions">
         <button class="button outline" value="cancel" autofocus>Cancel</button>
-        <button class="button outline" value="no">No</button>
-        <button class="button primary" value="yes">Yes</button>
+        <button class="button outline" value="no">Leave behind</button>
+        <button class="button primary" value="yes">Keep a copy</button>
       </div>
     </form>
   </dialog>
+<dialog id="report-dialog" aria-labelledby="report-title">
+  <div class="dialog-heading"><h2 id="report-title">Export progress</h2><button class="close" type="button" aria-label="Close export">×</button></div>
+  <p id="report-filter"></p>
+  <div class="view-switch" id="report-range" role="group" aria-label="Report period">
+    <button data-period="week">Week</button><button data-period="month">Month</button><button data-period="year">Year</button>
+  </div>
+  <div class="report-navigation">
+    <button id="report-back" type="button">‹</button>
+    <button type="button" id="report-week" data-date="report-date" title="Choose any day in the week" aria-haspopup="dialog"></button>
+    <input type="hidden" id="report-date">
+    <strong id="report-year"></strong>
+    <button id="report-forward" type="button">›</button>
+  </div>
+  <div id="report-months">
+    <p>Choose one or more months</p>
+    <div role="group" aria-label="Months to include"></div>
+  </div>
+  <fieldset id="report-formats">
+    <legend>Format</legend>
+    <label><input type="radio" name="report-format" value="pdf"><span>Print / Save as PDF<small>Keep the printed layout and colors.</small></span></label>
+    <label><input type="radio" name="report-format" value="html"><span>Visual report · HTML<small>Open the styled calendar offline in a browser.</small></span></label>
+    <label><input type="radio" name="report-format" value="csv"><span>Spreadsheet · CSV<small>Calendar data without colors or styling.</small></span></label>
+  </fieldset>
+  <button class="button primary" id="report-save"></button>
+</dialog>
+<dialog id="date-dialog" aria-labelledby="date-title">
+  <div class="date-top"><strong id="date-title"></strong><button class="close" type="button" aria-label="Close calendar">×</button></div>
+  <div class="month-nav">
+    <button data-step="-12" aria-label="Previous year">«</button>
+    <button data-step="-1" aria-label="Previous month">‹</button>
+    <h2 aria-live="polite"></h2>
+    <button data-step="1" aria-label="Next month">›</button>
+    <button data-step="12" aria-label="Next year">»</button>
+  </div>
+  <div class="date-days"></div>
+  <button id="pick-today" class="button outline">Today</button>
+</dialog>
+<dialog id="decision" aria-labelledby="decision-title" aria-describedby="decision-copy">
+  <form method="dialog">
+    <span class="decision-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path/></svg></span>
+    <h2 id="decision-title"></h2>
+    <p id="decision-copy"></p>
+    <div class="dialog-actions">
+      <button class="button outline" value="no" autofocus>Cancel</button>
+      <button class="button danger" value="yes"></button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

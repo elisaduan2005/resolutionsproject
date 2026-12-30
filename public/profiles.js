@@ -1,5 +1,22 @@
-import { loading, notify } from './ui.js';
+import { ask, loading, notify } from './ui.js';
+import { medals } from './medals.js';
 import { dateKey, parseDate } from './schedule.js';
+
+export function portrait(username, hasPhoto = true) {
+  const badge = document.createElement('span');
+  badge.className = 'portrait';
+  badge.setAttribute('aria-hidden', 'true');
+  badge.textContent = username?.[0]?.toUpperCase() || '✿';
+  if (username && hasPhoto) {
+    const image = new Image();
+    image.alt = '';
+    image.loading = 'lazy';
+    image.onerror = () => image.remove();
+    image.src = '/api/friends/avatar?username=' + encodeURIComponent(username);
+    badge.append(image);
+  }
+  return badge;
+}
 
 export function handleLink(username) {
   const button = document.createElement('button');
@@ -48,9 +65,38 @@ export function profilePicture(hasAvatar) {
   }
 }
 
-export function setupProfiles({ get, api, accountHeader, element, icon, pendingSaves }) {
+export function setupProfiles({ get, api, accountHeader, element, icon, medalTile, pendingSaves }) {
+  const viewer = get('picture-viewer');
+  function expandPhoto(image) {
+    const large = viewer.querySelector('img');
+    large.src = image.currentSrc || image.src;
+    large.alt = image.alt || 'Profile picture';
+    viewer.showModal();
+  }
+  viewer.onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      viewer.close();
+    }
+  };
+  viewer.onclick = event => {
+    if (event.target === viewer) viewer.close();
+  };
+  viewer.onclose = () => viewer.querySelector('img').removeAttribute('src');
+  document.addEventListener('click', event => {
+    const image = event.target.closest('.portrait img, .chat-avatar img, .progress-ring img, .account-picture img');
+    if (!image || image.closest('#my-profile')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    expandPhoto(image);
+  }, true);
+
   const content = get('member-content');
   const status = get('member-status');
+  document.addEventListener('click', event => {
+    const menu = content.querySelector('.picture-options[open]');
+    if (menu && !menu.contains(event.target)) menu.open = false;
+  });
   let revision = 0;
   const button = (label, action, style = 'button outline') => {
     const node = element('button', style, label);
@@ -111,10 +157,14 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
         } finally { if (version === revision) content.inert = false; }
       }
       content.inert = false;
-      const badge = element('div', 'member-avatar', username?.[0].toUpperCase() || '✿');
+      const badge = element(user.hasAvatar ? 'button' : 'div', 'member-avatar', username?.[0].toUpperCase() || '✿');
       if (user.hasAvatar) {
         const img = new Image();
-        img.alt = 'Profile picture';
+        img.alt = username ? '@' + username : 'Profile picture';
+        badge.type = 'button';
+        badge.setAttribute('aria-label', 'Expand profile picture');
+        badge.setAttribute('aria-haspopup', 'dialog');
+        badge.onclick = () => expandPhoto(img);
         img.src = '/api/friends/avatar?username=' + encodeURIComponent(username || '');
         badge.replaceChildren(img);
       }
@@ -122,14 +172,17 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
       const date = since.toLocaleDateString(undefined, { month:'short', day:'numeric', year:'numeric' });
       const days = Math.max(0, Math.floor((Date.now()-since.getTime()) / 86400000));
       const duration = days === 1 ? '1 day' : days + ' days';
-      const joined = user.legacy ? 'Member since at least ' + date :
-        'Joined ' + date + ' · ' + (days ? duration : 'First day');
+      const joined = user.legacy
+        ? 'Member since at least ' + date + (days ? ' · ' + duration + ' or more' : '')
+        : 'Joined ' + date + ' · ' + (days ? duration : 'First day');
       const identity = element('section', 'member-identity card');
       const goals = element('section', 'member-resolutions card');
       const lists = element('div', 'member-lists');
       lists.append(goals);
       content.append(identity, lists);
-      identity.append(badge, element('h2', '', username ? '@' + username : 'Welcome to Resolve'),
+      const photo = element('div', 'profile-photo');
+      photo.append(badge);
+      identity.append(photo, element('h2', '', username ? '@' + username : 'Welcome to Resolve'),
         element('p', 'member-note', joined));
       const actions = element('div','member-actions');
       if (own) {
@@ -144,8 +197,40 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
           try { await save('avatar', { avatar: await cropPicture(file) }); }
           catch (error) { if (version === revision) status.textContent = error instanceof DOMException ? 'Cannot open this picture.' : error.message; }
         };
-        actions.append(input, button(user.hasAvatar ? 'Change picture' : 'Add picture', () => input.click()));
-        if (user.hasAvatar) actions.append(button('Remove', () => save('avatar', { avatar:null })));
+        const camera = element('details', 'picture-options');
+        const trigger = element('summary');
+        trigger.title = user.hasAvatar ? 'Change picture' : 'Add picture';
+        trigger.setAttribute('aria-label', trigger.title);
+        trigger.innerHTML = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>';
+        const choose = () => {
+          camera.open = false;
+          input.value = '';
+          input.click();
+        };
+        camera.append(trigger);
+        if (user.hasAvatar) {
+          const menu = element('div', 'picture-menu');
+          menu.append(button('Change picture', choose, 'picture-change'),
+            button('Remove picture', async () => {
+              camera.open = false;
+              if (await ask('Your initial will appear in place of your photo.', 'Remove picture')) {
+                await save('avatar', { avatar:null });
+              }
+            }, 'picture-remove'));
+          camera.append(menu);
+          camera.onkeydown = event => {
+            if (event.key === 'Escape') {
+              camera.open = false;
+              trigger.focus();
+            }
+          };
+          camera.onfocusout = event => {
+            if (event.relatedTarget && !camera.contains(event.relatedTarget)) camera.open = false;
+          };
+        } else {
+          trigger.onclick = event => { event.preventDefault(); choose(); };
+        }
+        photo.append(input, camera);
       } else if (viewerName && !user.canView) {
         const label = user.request === 'received' ? 'Accept request' : user.request === 'sent' ? 'Request sent' : 'Add friend';
         const add = button(label, () => save('request', { username }), 'button primary');
@@ -155,24 +240,29 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
       if (!viewerName) actions.append(button('Choose username', () => { location.hash = 'settings'; }));
       if (actions.childElementCount) identity.append(actions);
       const count = element('strong', '', String(friendCount));
-      const label = friendCount === 1 ? 'friend' : 'friends';
+      const friendHeader = element('div', 'friend-heading');
       const people = element('div', 'member-people');
-      const stat = element(own ? 'button' : 'div', 'member-stat');
-      stat.append(count, document.createTextNode(label));
-      if (own) {
+      const showFriends = user.canView && friends.length > 0;
+      const stat = element(showFriends ? 'button' : 'div', 'member-stat');
+      stat.append('Friends', count);
+      friendHeader.append(stat);
+      if (own) friendHeader.append(button('+ Add friend', () => { location.hash = 'add-friend'; }, 'profile-add'));
+      if (showFriends) {
         stat.type = 'button';
-        stat.setAttribute('aria-expanded', 'false');
+        stat.setAttribute('aria-expanded', 'true');
         stat.setAttribute('aria-controls', 'profile-friends');
         people.id = 'profile-friends';
-        people.hidden = true;
-        people.append(...friends.map(handleLink));
-        people.append(button('+ Add friend', () => { location.hash = 'add-friend'; }, 'profile-add'));
+        for (const name of friends) {
+          const link = handleLink(name);
+          link.prepend(portrait(name));
+          people.append(link);
+        }
         stat.onclick = () => {
           people.hidden = !people.hidden;
           stat.setAttribute('aria-expanded', String(!people.hidden));
         };
       }
-      identity.append(stat, people);
+      identity.append(friendHeader, people);
       if (own) {
         const requests = element('section');
         requests.id = 'friend-pending';
@@ -199,13 +289,22 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
           }
           requests.append(group);
         }
-        identity.append(requests);
+        if (pending.length) identity.append(requests);
       }
-      if (own) identity.append(element('p','member-note','Only you can see your friend list. Friends can see resolutions you share.'));
+      if (own) identity.append(element('p','member-note','Friends can see your friend list, earned medals and shared resolutions.'));
       function heading(text, count) {
         const title = element('h2','',text);
         title.append(element('span','resolution-count',String(count)));
         return title;
+      }
+      if (user.canView) {
+        const earned = medals.filter(medal => user.medals?.includes(medal.id));
+        const awards = element('section', 'member-resolutions card');
+        awards.append(heading('Earned medals', earned.length));
+        const list = element('ul', 'member-medals');
+        for (const medal of earned) list.append(medalTile(medal, true));
+        awards.append(earned.length ? list : element('p', 'member-note', 'No medals earned yet.'));
+        lists.append(awards);
       }
       goals.append(heading('Current resolutions',user.goals.length));
       if (!user.goals.length) goals.append(element('p','member-note', user.canView ?
@@ -226,16 +325,14 @@ export function setupProfiles({ get, api, accountHeader, element, icon, pendingS
           title.append(element('strong', '', goal.title), element('div', 'member-end', 'Ended ' + dates.format(parseDate(goal.end))));
           row.append(icon(goal.category), title);
           if (goal.category) row.append(element('small', '', goal.category));
-          const remove = button('Delete', () => {
-            if (confirm('Delete “' + goal.title + '” from your profile? Your check-ins will stay in Progress.'))
+          const remove = button('Delete', async () => {
+            if (await ask('“' + goal.title + '” will disappear from your profile. Your check-ins will stay in Progress.', 'Delete from profile'))
               return save('hide-completion', { key: goal.key, today: params.get('today') });
           }, 'delete-completion');
           remove.setAttribute('aria-label', 'Delete ' + goal.title + ' from profile');
-          const options = element('details', 'completion-options');
-          const summary = element('summary', '', '•••');
-          summary.setAttribute('aria-label', 'Options for ' + goal.title);
-          options.append(summary, remove);
-          row.append(options);
+          remove.title = 'Delete from profile';
+          remove.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span>Delete</span>';
+          row.append(remove);
           archive.append(row);
         }
         if (user.completed.length > 3) {

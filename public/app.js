@@ -1,4 +1,5 @@
-import { loading, notify } from './ui.js';
+import { setupFlowers } from './flowers.js';
+import { ask, loading, notify } from './ui.js';
 import { tourData } from './tour-data.js';
 import { profilePicture, setupProfiles, linkHandles, handleLink } from './profiles.js';
 import { addDays, checkInCount, dateKey, endDate, occurrenceKey, parseDate, resolutionStatus, setCheckInCount, weekFor } from './schedule.js';
@@ -8,7 +9,7 @@ import { medals as medalCatalog } from './medals.js';
 const designPreview = location.search === '?preview=editorial';
 const sampleApi = designPreview || location.search === '?tour=1' ? tourData(new Date(), designPreview) : null;
 const get = id => document.getElementById(id);
-const showMember = setupProfiles({ get, api, accountHeader, element, icon, pendingSaves: () => saveQueue });
+const showMember = setupProfiles({ get, api, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue });
 if (designPreview) {
   document.querySelector('.top .brand').href = '?preview=editorial';
   const banner = element('div','preview-note','Design preview · Sample data');
@@ -205,13 +206,11 @@ function historyGoal(goal) {
   return item;
 }
 
-function completionCalendar(start, goals, weekly = false) {
-  const grid = element('div', 'completion-grid' + (weekly ? ' weekly' : ''));
+function completionReport(start, goals, weekly = false) {
   const end = weekly ? addDays(start, 7) : monthStart(start, 1);
   const first = weekFor(start);
-  if (!weekly) {
-    for (let i = 0; i < 7; i++) grid.append(element('small', '', weekdayFormat.format(addDays(first, i))));
-  }
+  const weekdays = Array.from({ length:7 }, (_, i) => weekdayFormat.format(addDays(first, i)));
+  const days = [];
   let count = 0, activeDays = 0, elapsed = 0;
   for (let day = start; day < end; day = addDays(day, 1)) {
     const completed = goals.filter(goal => taskStatus(day, goal) === 'done');
@@ -220,6 +219,23 @@ function completionCalendar(start, goals, weekly = false) {
       elapsed++;
       if (completed.length) activeDays++;
     }
+    days.push({ day, completed });
+  }
+  const period = weekly ? 'week' : 'month';
+  const summary = count ? count + (count === 1 ? ' check-in' : ' check-ins') + ' this ' + period
+    : 'No check-ins yet for this ' + period + '.';
+  const activity = elapsed ? activeDays + ' of ' + elapsed + (elapsed === 1 ? ' day' : ' days') + ' with check-ins' : '';
+  const title = weekly ? weekTitle(start) : monthFormat.format(start);
+  return { start, weekly, weekdays, days, summary, activity, title };
+}
+
+function completionCalendar(report, key = get('history-key')) {
+  const { weekly, weekdays, days, summary, activity } = report;
+  key.textContent = summary;
+  if (activity) key.append(element('span', '', activity));
+  const grid = element('div', 'completion-grid' + (weekly ? ' weekly' : ''));
+  if (!weekly) for (const label of weekdays) grid.append(element('small', '', label));
+  for (const { day, completed } of days) {
     const label = weekFormat.format(day);
     const button = element('button', 'completion-day');
     button.type = 'button';
@@ -247,11 +263,151 @@ function completionCalendar(start, goals, weekly = false) {
     };
     grid.append(button);
   }
-  get('history-key').textContent = count ? count + (count === 1 ? ' check-in' : ' check-ins') + (weekly ? ' this week' : ' this month')
-    : 'No check-ins yet for this ' + (weekly ? 'week' : 'month') + '.';
-  if (elapsed) get('history-key').append(element('span', '', activeDays + ' of ' + elapsed + (elapsed === 1 ? ' day' : ' days') + ' with check-ins'));
   return grid;
 }
+
+function reportCSV(reports) {
+  const rows = [];
+  for (const { title, weekdays, days, summary, activity } of reports) {
+    rows.push([title, summary, activity], weekdays);
+    let week = [];
+    for (const { day, completed } of days) {
+      const column = (day.getDay() + 6) % 7;
+      if (!column && week.length) {
+        rows.push(week);
+        week = [];
+      }
+      // A day number always precedes user-entered titles, even in formula-aware spreadsheets.
+      week[column] = [day.getDate(), ...completed.map(goal => goal.title)].join('\n');
+    }
+    rows.push(week, []);
+  }
+  return rows.map(row => Array.from({ length:7 }, (_, i) =>
+    '"' + (row[i] || '').replaceAll('"', '""') + '"').join(',')).join('\r\n') + '\r\n';
+}
+
+function weekTitle(date) {
+  return weekFormat.format(date) + ' – ' + weekFormat.format(addDays(date, 6));
+}
+
+function reportPages(reports, label) {
+  const pages = element('div', 'year-print');
+  for (const report of reports) {
+    const page = element('section');
+    const key = element('div', 'print-summary');
+    page.append(element('h1', '', report.title), element('p', '', 'Resolve · ' + label),
+      key, completionCalendar(report, key));
+    pages.append(page);
+  }
+  return pages;
+}
+
+function downloadReport(name, type, contents) {
+  const blob = new Blob([contents], { type:type + ';charset=utf-8' });
+  const link = element('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+function visualReport(pages, title) {
+  // Include only the report markup, with local styles and no scripts or remote fonts.
+  const doc = document.implementation.createHTMLDocument(title);
+  doc.documentElement.className = document.documentElement.className + ' saved-report';
+  doc.documentElement.dataset.theme = document.documentElement.dataset.theme;
+  doc.documentElement.lang = document.documentElement.lang;
+  const charset = element('meta');
+  charset.setAttribute('charset', 'utf-8');
+  doc.head.prepend(charset);
+  const sheet = document.querySelector('link[href="/style.css"]').sheet;
+  const css = [...sheet.cssRules].filter(rule => rule.type !== CSSRule.IMPORT_RULE)
+    .map(rule => rule.cssText).join('\n');
+  doc.head.append(element('style', '', css));
+  doc.body.append(pages);
+  return '<!doctype html>\n' + doc.documentElement.outerHTML;
+}
+
+function setupReportPicker() {
+  const dialog = get('report-dialog');
+  const monthOptions = get('report-months').querySelector('div');
+  const format = new Intl.DateTimeFormat(undefined, { month:'short' });
+  const save = get('report-save');
+  const date = get('report-date');
+  let period, year, week, selected;
+  for (let i = 0; i < 12; i++) {
+    const button = element('button', '', format.format(new Date(2024, i, 1)));
+    button.onclick = () => {
+      if (selected.has(i)) selected.delete(i);
+      else selected.add(i);
+      update();
+    };
+    monthOptions.append(button);
+  }
+  const output = () => dialog.querySelector('input:checked').value;
+  function update() {
+    const weekly = period === 'week';
+    for (const tab of dialog.querySelectorAll('[data-period]')) {
+      tab.setAttribute('aria-pressed', String(tab.dataset.period === period));
+    }
+    get('report-week').hidden = !weekly;
+    get('report-week').textContent = weekTitle(week);
+    date.value = dateKey(week);
+    get('report-year').hidden = weekly;
+    get('report-year').textContent = year;
+    get('report-back').setAttribute('aria-label', weekly ? 'Previous week' : 'Previous year');
+    get('report-forward').setAttribute('aria-label', weekly ? 'Next week' : 'Next year');
+    get('report-months').hidden = period !== 'month';
+    [...monthOptions.children].forEach((button, i) => button.setAttribute('aria-pressed', String(selected.has(i))));
+    save.disabled = period === 'month' && !selected.size;
+    save.textContent = { pdf:'Print / Save as PDF', html:'Download HTML', csv:'Download CSV' }[output()];
+  }
+  for (const tab of dialog.querySelectorAll('[data-period]')) {
+    tab.onclick = () => { period = tab.dataset.period; update(); };
+  }
+  function move(direction) {
+    if (period === 'week') week = addDays(week, direction * 7);
+    else year += direction;
+    update();
+  }
+  get('report-back').onclick = () => move(-1);
+  get('report-forward').onclick = () => move(1);
+  date.onchange = () => { week = weekFor(parseDate(date.value)); update(); };
+  get('report-formats').onchange = update;
+  function open(type) {
+    const anchor = parseDate(get('jump-date').value);
+    period = view;
+    week = weekFor(anchor);
+    year = anchor.getFullYear();
+    selected = new Set([anchor.getMonth()]);
+    get('report-filter').textContent = historyFilter.selectedOptions[0].textContent;
+    dialog.querySelector('input[value="' + type + '"]').checked = true;
+    update();
+    dialog.showModal();
+  }
+  get('export-report').onclick = () => open('html');
+  get('print-report').onclick = () => open('pdf');
+  save.onclick = () => {
+    const goals = personalResolutions().filter(goal => !historyFilter.value || goal.id === historyFilter.value);
+    const months = Array.from({length:12}, (_, i) => i).filter(i => period === 'year' || selected.has(i));
+    const reports = period === 'week' ? [completionReport(week, goals, true)]
+      : months.map(i => completionReport(new Date(year, i, 1, 12), goals));
+    const range = period === 'week' ? 'Week-' + dateKey(week) : period === 'year' ? year
+      : year + '-' + months.map(i => String(i + 1).padStart(2, '0')).join('-');
+    const name = 'Resolve-Progress-' + range;
+    const type = output();
+    dialog.close();
+    if (type === 'csv') return downloadReport(name + '.csv', 'text/csv', '\uFEFF' + reportCSV(reports));
+    const pages = reportPages(reports, get('report-filter').textContent);
+    if (type === 'html') return downloadReport(name + '.html', 'text/html', visualReport(pages, name));
+    document.body.append(pages);
+    window.addEventListener('afterprint', () => pages.remove(), { once:true });
+    window.print();
+  };
+}
+setupReportPicker();
 
 function renderOverview(start) {
   const all = personalResolutions();
@@ -282,10 +438,10 @@ function renderOverview(start) {
       }
       overview.append(picker);
     }
-    overview.append(completionCalendar(start, goals));
+    overview.append(completionCalendar(completionReport(start, goals)));
     return;
   }
-  overview.replaceChildren(completionCalendar(start, goals, true));
+  overview.replaceChildren(completionCalendar(completionReport(start, goals, true)));
 }
 
 function refreshDate() {
@@ -350,7 +506,8 @@ function render() {
     return;
   }
   if (!daily) return;
-  const goals = dailyGoals(day).filter(goal => endDate(goal) >= todayKey);
+  const cutoff = dates[0] > todayKey ? dates[0] : todayKey;
+  const goals = dailyGoals(day).filter(goal => endDate(goal) >= cutoff);
 
   {
     const progress = daySummary(day, goals);
@@ -360,11 +517,20 @@ function render() {
     get('flower').querySelector('span').textContent = completed + ' of ' + planned + ' completed';
     get('bloom-fill').style.width = percentage + '%';
     const flower = get('flower');
-    const growth = percentage / 100;
-    flower.style.setProperty('--tilt', (planned ? -35 * (1 - growth) : 0) + 'deg');
-    flower.style.setProperty('--bloom', 0.55 + 0.72 * growth);
-    flower.style.setProperty('--stem-scale', 0.7 + 0.3 * growth);
-    flower.style.setProperty('--bud-offset', 78 * 0.3 * (1 - growth) + 'px');
+    const growth = planned ? completed / planned : 0;
+    const wilt = planned ? 1 - growth : 0;
+    flower.classList.toggle('wilting', wilt > 0);
+    const droop = -28 * wilt;
+    const stemScale = 0.7 + 0.3 * growth;
+    const bend = 8 * wilt;
+    flower.querySelector('.flower-stem').setAttribute('d',
+      `M80 128 Q${88 - 4 * wilt} ${94 - 65 * wilt} ${80 + droop} ${50 + bend / stemScale}`);
+    flower.style.setProperty('--droop', droop + 'px');
+    flower.style.setProperty('--health', growth * 100 + '%');
+    flower.style.setProperty('--tilt', (planned ? 18 * wilt : 0) + 'deg');
+    flower.style.setProperty('--bloom', 0.55 + 0.72 * growth + 0.12 * wilt);
+    flower.style.setProperty('--stem-scale', stemScale);
+    flower.style.setProperty('--bud-offset', 78 * (1 - stemScale) + bend + 'px');
     flower.style.setProperty('--petal-color', (planned ? percentage : 20) + '%');
 
   }
@@ -520,20 +686,8 @@ function countdownText(end, today) {
 
 function resolutionCountdown(end) {
   if (!end || !Number.isFinite(Date.parse(end))) return;
-  const node = element('p', 'resolution-countdown', countdownText(end, dateKey(new Date())));
-  node.dataset.countdownEnd = end;
-  return node;
+  return element('p', 'resolution-countdown', countdownText(end, todayKey));
 }
-
-function updateResolutionCountdowns() {
-  const today = dateKey(new Date());
-  for (const node of document.querySelectorAll('[data-countdown-end]')) {
-    node.textContent = countdownText(node.dataset.countdownEnd, today);
-  }
-}
-
-setInterval(updateResolutionCountdowns, 60_000);
-document.addEventListener('visibilitychange', updateResolutionCountdowns);
 
 function saveJoinedCheck(input, owner, goal, day) {
   const status = get('status');
@@ -733,6 +887,32 @@ for (const name of Object.keys(categories)) {
   label.append(choice, face);
   get('category-choices').append(label);
 }
+const flowerPicker = get('flowers');
+const chooseFlower = setupFlowers(flowerPicker, get('flower'));
+let savedFlower = 'Cosmos';
+chooseFlower(savedFlower);
+flowerPicker.onchange = event => {
+  const flower = event.target.value;
+  const account = email;
+  chooseFlower(flower);
+  if (!account || sampleApi) return;
+  flowerPicker.disabled = true;
+  saveQueue = saveQueue.then(async () => {
+    try {
+      await api('flower', { email:account, flower });
+      if (email !== account) return;
+      savedFlower = flower;
+      get('flower-status').textContent = '';
+      notify('Flower saved.');
+    } catch (error) {
+      if (email !== account) return;
+      chooseFlower(savedFlower);
+      get('flower-status').textContent = error.message;
+    } finally {
+      flowerPicker.disabled = false;
+    }
+  });
+};
 const guideFlower = get('flower').querySelector('svg').cloneNode(true);
 guideFlower.querySelector('defs').remove();
 get('guide-flower').append(guideFlower);
@@ -884,13 +1064,101 @@ document.addEventListener('click', async event => {
   location.assign('/?tour=1');
 });
 
+function setupDateDialog() {
+  const dialog = get('date-dialog');
+  const grid = dialog.querySelector('.date-days');
+  const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
+  const buttons = dialog.querySelectorAll('[data-step]');
+  let field, month;
+
+  function allowed(key) {
+    return (!field.min || key >= field.min) && (!field.max || key <= field.max);
+  }
+
+  function choose(key) {
+    if (!allowed(key)) return;
+    dialog.close();
+    field.value = key;
+    field.dispatchEvent(new Event('input', { bubbles:true }));
+    field.dispatchEvent(new Event('change', { bubbles:true }));
+  }
+
+  function paint(focusKey) {
+    dialog.querySelector('h2').textContent = monthFormat.format(month);
+    for (const button of buttons) {
+      const next = monthStart(month, Number(button.dataset.step));
+      button.disabled = (field.min && dateKey(addDays(monthStart(next, 1), -1)) < field.min)
+        || (field.max && dateKey(next) > field.max);
+    }
+    get('pick-today').disabled = !allowed(todayKey);
+    grid.replaceChildren();
+    const start = weekFor(month);
+    for (let i = 0; i < 7; i++) grid.append(element('span', '', weekdayFormat.format(addDays(start, i))));
+    const stop = monthStart(month, 1);
+    for (let day = start; day < stop || day.getDay() !== 1; day = addDays(day, 1)) {
+      const key = dateKey(day);
+      const button = element('button', day.getMonth() === month.getMonth() ? '' : 'outside', day.getDate());
+      button.disabled = !allowed(key);
+      button.dataset.day = key;
+      button.setAttribute('aria-label', fullDate.format(day));
+      button.setAttribute('aria-pressed', key === field.value);
+      if (key === todayKey) button.setAttribute('aria-current', 'date');
+      button.tabIndex = -1;
+      button.onclick = () => choose(key);
+      grid.append(button);
+    }
+    const current = grid.querySelector(`[data-day="${focusKey || field.value}"]:enabled`)
+      || grid.querySelector('button:not(.outside):enabled');
+    if (current) {
+      current.tabIndex = 0;
+      if (focusKey) current.focus();
+    }
+  }
+
+  for (const trigger of document.querySelectorAll('[data-date]')) {
+    trigger.onclick = () => {
+      const name = trigger.dataset.date;
+      field = get(name) || goalForm.elements[name];
+      get('date-title').textContent = trigger.title || (name === 'start' ? 'Start date' : 'End date');
+      month = monthStart(parseDate(field.value || todayKey));
+      paint();
+      dialog.showModal();
+      grid.querySelector('[tabindex="0"]')?.focus();
+    };
+  }
+  for (const button of buttons) button.onclick = () => {
+    month = monthStart(month, Number(button.dataset.step));
+    paint();
+  };
+  grid.onkeydown = event => {
+    const delta = { ArrowLeft:-1, ArrowRight:1, ArrowUp:-7, ArrowDown:7 }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    const day = addDays(parseDate(event.target.dataset.day), delta);
+    if (!allowed(dateKey(day))) return;
+    month = monthStart(day);
+    paint(dateKey(day));
+  };
+  get('pick-today').onclick = () => choose(todayKey);
+}
+setupDateDialog();
+
 function syncEnd() {
   const { start, end, duration } = goalForm.elements;
   end.min = start.value;
   if (duration.value !== 'custom' && start.value) {
     end.value = endDate({ start: start.value, duration: duration.value });
+  } else if (!end.value || end.value < start.value) {
+    end.value = start.value;
+  }
+  for (const field of [start, end]) {
+    const button = goalForm.querySelector(`[data-date="${field.name}"]`);
+    button.disabled = field.disabled;
+    button.replaceChildren(weekFormat.format(parseDate(field.value)),
+      document.querySelector('.date-picker svg').cloneNode(true));
   }
 }
+goalForm.elements.end.onchange = syncEnd;
 goalForm.elements.end.oninput = () => { goalForm.elements.duration.value = 'custom'; };
 
 function syncRepeat() {
@@ -1017,7 +1285,7 @@ goalForm.onsubmit = async event => {
   if (changes.length) {
     const privateGoal = tracker.goals.find(item => item.id === editingId)?.friendsVisible === false;
     if (privateGoal && recipients.length &&
-        !confirm('Inviting friends makes this private resolution and its progress visible to all your friends. Share and invite?')) return;
+        !await ask('Inviting friends makes this private resolution and its progress visible to all your friends.', 'Share and invite')) return;
     const errorStatus = get('goal-error');
     const close = goalForm.querySelector('.close');
     get('delete').disabled = close.disabled = submit.disabled = true;
@@ -1066,10 +1334,10 @@ function removeGoalFromTracker(id) {
 function chooseResolutionCopy(removingFriend = false) {
   const dialog = get('keep-resolution-dialog');
   get('keep-resolution-title').textContent = removingFriend
-    ? 'Keep your affected shared resolutions?' : 'Keep this resolution?';
+    ? 'Keep your shared resolutions?' : 'Keep this resolution?';
   get('keep-resolution-description').textContent = removingFriend
-    ? 'Choose Yes to move the shared challenges you lose access to and their check-ins to your Daily check-in. Choose No to leave them behind.'
-    : 'Choose Yes to move the resolution and your check-ins to Daily check-in. Choose No to leave them behind.';
+    ? 'Keep a personal copy of the challenges you’ll lose access to, along with your check-ins.'
+    : 'Keeping a copy adds this resolution and its check-ins to your Daily check-in.';
   dialog.returnValue = '';
   return new Promise(resolve => {
     dialog.addEventListener('close', () => {
@@ -1107,12 +1375,12 @@ get('delete').onclick = async () => {
   const shared = editingChallenge();
   const owner = challengeOwner;
   const leavePrompt = owner === undefined
-    ? 'Leave this challenge? Pending invitations will be canceled and participants will keep personal copies.'
-    : 'Leave this challenge?';
+    ? 'Pending invitations will be canceled and participants will keep personal copies.'
+    : 'You’ll stop sharing progress with this group. You can choose whether to keep a personal copy next.';
   const deletePrompt = weeklyShares.outgoing.some(share => share.goal === id)
-    ? 'Delete this resolution and its check-ins and cancel pending invitations?'
-    : 'Delete this resolution and its check-ins?';
-  if (!confirm(shared ? leavePrompt : deletePrompt)) return;
+    ? 'This will remove the resolution and its check-ins and cancel pending invitations.'
+    : 'This will remove the resolution and all its check-ins.';
+  if (!await ask(shared ? leavePrompt : deletePrompt, shared ? 'Leave challenge' : 'Delete resolution')) return;
   const keep = shared ? await chooseResolutionCopy() : undefined;
   if (shared && keep === undefined) return;
   const account = email;
@@ -1445,7 +1713,7 @@ function applySession(session) {
   challengeCheckQueue = Promise.resolve();
   queuedChallengeChecks = 0;
   email = session.email || '';
-  get('my-profile').hidden = !email;
+  get('my-profile').hidden = get('sign-out').hidden = !email;
   get('profile-initial').textContent = email.slice(0, 1).toUpperCase();
   profilePicture(session.hasAvatar);
   document.body.classList.toggle('welcoming', !email);
@@ -1456,7 +1724,10 @@ function applySession(session) {
   weeklyShareRequest = undefined;
   weeklyShareAnswering = false;
   get('resolution-invite-status').textContent = '';
-  applyTheme(email ? session.theme : 'white');
+  savedFlower = session.flower || 'Cosmos';
+  chooseFlower(savedFlower);
+  get('flower-status').textContent = '';
+  applyTheme(email ? session.theme : 'white', session.appearance);
   resetCalendar();
   offset = 0;
   dailyOffset = 0;
@@ -1597,8 +1868,9 @@ profileForm.onsubmit = async event => {
 
 async function endSession(remove) {
   if (authPending || !email) return;
-  if (remove && !confirm(`Delete the Resolve account for ${email}?`)) return;
-  if (remove && !confirm('Permanently delete your account, resolutions, and messages? This cannot be undone.')) return;
+  if (!remove && !await ask(`You’re signed in as ${email}. Your saved resolutions will be here when you return.`, 'Sign out')) return;
+  if (remove && !await ask(`You’re signed in as ${email}. You’ll have one more chance to confirm.`, 'Continue')) return;
+  if (remove && !await ask('Your account, resolutions and messages will be permanently deleted. This can’t be undone.', 'Delete account')) return;
   const headers = accountHeader();
   authPending = get('delete-account').disabled = get('sign-out').disabled = true;
   get('settings-error').textContent = '';
@@ -1607,7 +1879,8 @@ async function endSession(remove) {
     applySession(await (remove ? api('account/delete', { confirm: true }, headers) : api('logout', {})));
     location.hash = '';
   } catch (error) {
-    get('settings-error').textContent = error.message;
+    if (remove) get('settings-error').textContent = error.message;
+    else notify(error.message);
   } finally {
     authPending = get('delete-account').disabled = get('sign-out').disabled = false;
   }
@@ -1617,6 +1890,11 @@ get('sign-out').onclick = () => endSession(false);
 accountForm.onsubmit = async event => {
   event.preventDefault();
   if (authPending) return;
+  if (email) {
+    await endSession(false);
+    if (!email) get('account-dialog').close();
+    return;
+  }
   authPending = true;
   const submit = get('account-submit');
   const switchMode = get('switch-mode');
@@ -1627,7 +1905,7 @@ accountForm.onsubmit = async event => {
     await saveQueue;
     const linking = accountMode === 'link';
     if (linking) credentials.linkGoogle = true;
-    applySession(await (email ? api('logout', {}) : api(linking ? 'login' : accountMode, credentials)));
+    applySession(await api(linking ? 'login' : accountMode, credentials));
     accountForm.reset();
     get('account-dialog').close();
     if (email) void friendsUI.promptInvite();
@@ -2425,32 +2703,53 @@ setInterval(refreshSync, 60_000);
 setInterval(() => { if (syncState?.pending) refreshSync(); }, 5_000);
 document.addEventListener('visibilitychange', refreshSync);
 
-const themeOptions = [...get('themes').querySelectorAll('input')];
-function applyTheme(theme) {
-  const option = themeOptions.find(option => option.value === theme) || themeOptions[0];
-  option.checked = true;
-  document.documentElement.dataset.theme = option.value;
+const themePicker = get('themes');
+const appearancePicker = get('appearance');
+let appearance = 'light';
+let modeTimer;
+function updateMode() {
+  const now = new Date();
+  const hour = now.getHours();
+  const dark = appearance === 'dark' || (appearance === 'auto' && (hour >= 20 || hour < 7));
+  document.documentElement.classList.toggle('dark', dark);
   const page = getComputedStyle(document.documentElement).getPropertyValue('--page').trim();
   document.querySelector('meta[name="theme-color"]').content = page;
+  clearTimeout(modeTimer);
+  if (appearance === 'auto') {
+    const next = new Date(now);
+    next.setHours(hour < 7 ? 7 : hour < 20 ? 20 : 31, 0, 0, 0);
+    modeTimer = setTimeout(updateMode, next - now);
+  }
 }
-const themePicker = get('themes');
-themePicker.onchange = event => {
-  const theme = event.target.value;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateMode(); });
+window.addEventListener('focus', updateMode);
+function applyTheme(theme, mode = 'light') {
+  const palette = [...themePicker.elements].find(option => option.value === theme) || themePicker.elements[0];
+  const selected = [...appearancePicker.elements].find(option => option.value === mode) || appearancePicker.elements[0];
+  palette.checked = selected.checked = true;
+  appearance = selected.value;
+  document.documentElement.dataset.theme = palette.value;
+  updateMode();
+}
+themePicker.onchange = appearancePicker.onchange = () => {
+  const theme = themePicker.querySelector(':checked').value;
+  const mode = appearancePicker.querySelector(':checked').value;
   const previousTheme = document.documentElement.dataset.theme;
-  applyTheme(theme);
-  if (!email) return;
+  const previousMode = appearance;
+  applyTheme(theme, mode);
+  if (!email || sampleApi) return;
   const accountEmail = email;
-  themePicker.disabled = true;
+  themePicker.disabled = appearancePicker.disabled = true;
   saveQueue = saveQueue.then(async () => {
     try {
-      await api('theme', { email: accountEmail, theme });
+      await api('theme', { email: accountEmail, theme, appearance:mode });
       get('theme-status').textContent = '';
-      notify('Theme saved.');
     } catch (error) {
-      applyTheme(previousTheme);
+      if (accountEmail !== email) return;
+      applyTheme(previousTheme, previousMode);
       get('theme-status').textContent = error.message;
     } finally {
-      themePicker.disabled = false;
+      themePicker.disabled = appearancePicker.disabled = false;
     }
   });
 };

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDatabase } from './database.mjs';
 import { createFriends } from './friends.mjs';
 
-test('profiles count accepted friends in both directions and protect private goals and friend lists', async () => {
+test('profiles count accepted friends in both directions and share friends and medals only with accepted friends and protect private goals', async () => {
   const db = openDatabase(':memory:');
   await db.exec(`
     PRAGMA foreign_keys=ON;
@@ -42,12 +42,21 @@ test('profiles count accepted friends in both directions and protect private goa
   assert.equal((await view(2,'lily')).request, 'received');
   assert.equal((await view(1,'mira')).request, 'sent');
   assert.deepEqual((await view(1,'mira')).goals, []);
+  await db.prepare('INSERT INTO account_medals(account,medal,detail) VALUES(?,?,?)').run(2,'first-check','Private detail');
+  assert.deepEqual((await view(1,'mira')).medals, []);
+  assert.deepEqual((await view(1,'mira')).friends, []);
   await friends.update(2, 'request', {username:'lily'});
   assert.deepEqual((await view(2)).pending, []);
   assert.deepEqual((await view(2)).friends, ['lily']);
   assert.deepEqual((await view(1)).friends, ['mira']);
   assert.equal((await view(1,'mira')).friendCount, 1);
-  assert.deepEqual((await view(1,'mira')).friends, []);
+  assert.deepEqual((await view(1,'mira')).friends, ['lily']);
+  assert.deepEqual((await view(1,'mira')).medals, ['first-check']);
+  await db.exec('INSERT INTO accounts(id) VALUES (3)');
+  await friends.update(3,'username',{username:'lee'});
+  assert.deepEqual((await view(3,'mira')).friends, []);
+  assert.deepEqual((await view(3,'mira')).medals, []);
+  assert.deepEqual((await view(3,'mira')).goals, []);
   assert.deepEqual((await view(1,'mira')).goals.map(goal => goal.title), ['visible']);
   assert.deepEqual((await view(1,'mira')).completed, []);
   assert.equal((await view(1,'mira')).goals.length, 1);

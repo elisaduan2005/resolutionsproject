@@ -1,8 +1,8 @@
-import { loading, notify } from './ui.js';
-import { linkHandles } from './profiles.js';
+import { ask, loading, notify } from './ui.js';
+import { handleLink, portrait } from './profiles.js';
 import { dateKey, weekFor } from './schedule.js';
 
-export function createFriendMessages({ api, get, accountHeader, showNotifications, avatar, onLatest }) {
+export function createFriendMessages({ api, get, accountHeader, showNotifications, avatar, myName, onLatest }) {
   const tabIcon = get('tab-icon');
   const pageTitle = document.title;
   const section = get('friend-messages');
@@ -15,11 +15,10 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   const draft = get('friend-message-body');
   const flag = get('friend-message-flag');
   const send = form.querySelector('[type="submit"]');
-  const editDialog = get('friend-message-edit-dialog');
-  const editForm = get('friend-message-edit-form');
-  const editBody = get('friend-message-edit-body');
-  const editError = get('friend-message-edit-error');
-  const editSave = get('friend-message-edit-save');
+  const editForm = get('inline-message-editor').content.firstElementChild.cloneNode(true);
+  const editBody = editForm.querySelector('textarea');
+  const editError = editForm.querySelector('[role=alert]');
+  const editSave = editForm.querySelector('[type=submit]');
   let editing;
   const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   let friend;
@@ -120,18 +119,44 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
   }
 
   function draw() {
+    const focused = editForm.contains(document.activeElement) && document.activeElement;
+    const selection = [editBody.selectionStart, editBody.selectionEnd];
+    if (!entries.some(entry => entry.id === editing)) editing = undefined;
     list.replaceChildren(...entries.map(entry => {
       const item = element('li', '');
-      item.classList.toggle('own', Boolean(entry.own));
       const time = new Date(entry.sentAt);
-      const info = element('small', (entry.own ? 'You' : '@' + (entry.username || friend.username)) + ' · ');
-      if (!entry.own) linkHandles(info);
+      const name = entry.own ? myName() : entry.username || friend.username;
+      const hasPhoto = entry.own ? !!get('my-profile').querySelector('img') : friend.id < 0 || !!friend.hasAvatar;
+      const info = element('small', '');
+      const author = handleLink(name || (entry.own ? 'You' : 'Member'));
+      if (entry.own) author.dataset.profile = '';
+      author.textContent = name || (entry.own ? 'You' : 'Member');
+      info.append(author);
+      item.append(portrait(name, hasPhoto));
       const date = element('time', timestamp.format(time));
       date.dateTime = time.toISOString();
       info.append(date);
-      if (entry.edited) info.append(' · Edited');
+      if (entry.event === 'rename') {
+        item.className = 'group-event';
+        item.replaceChildren(element('span', '✎'), element('p', ''));
+        item.lastChild.append(author, ' ' + entry.body, date);
+        return item;
+      }
+      item.classList.toggle('own', Boolean(entry.own));
+      if (entry.edited) info.append(element('span', 'Edited'));
       item.append(info);
-      if (entry.body) item.append(element('p', entry.body));
+      if (editing === entry.id) {
+        item.classList.add('editing');
+        item.append(editForm);
+        return item;
+      }
+      if (entry.body) {
+        const text = element('p', '');
+        // Preserve message text and avoid treating email domains as mentions.
+        const parts = entry.body.split(/(?<![\w@])@([a-z0-9_]{3,24})(?!\w)/gi);
+        text.append(...parts.map((part, i) => i % 2 ? handleLink(part) : part));
+        item.append(text);
+      }
       if (entry.own) {
         const actions = element('div', '');
         actions.className = 'friend-message-actions';
@@ -139,23 +164,27 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
         edit.type = 'button';
         edit.onclick = () => {
           if (sending) return;
+          if (editing !== undefined) return editBody.focus();
           editing = entry.id;
           editBody.value = entry.body;
           editError.textContent = '';
-          editDialog.showModal();
+          draw();
+          editBody.focus();
+          editBody.setSelectionRange(editBody.value.length, editBody.value.length);
+          editBody.scrollIntoView({ block:'nearest' });
         };
         const remove = actionIcon('Delete message', 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7');
         remove.type = 'button';
-        remove.onclick = () => {
-          if (!sending && window.confirm('Delete this message for everyone?')) {
-            void changeMessage(entry.id);
-          }
-        };
+        remove.onclick = () => changeMessage(entry.id);
         actions.append(edit, remove);
         item.append(actions);
       }
       return item;
     }));
+    if (focused && focused.isConnected) {
+      focused.focus({ preventScroll:true });
+      if (focused === editBody) editBody.setSelectionRange(...selection);
+    }
     earlier.hidden = !hasEarlier;
     clear.hidden = !entries.length;
     scroll.hidden = !entries.length;
@@ -241,7 +270,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     section.hidden = !active || !friend;
     if (!friend || changed) {
       request = undefined;
-      if (editDialog.open) editDialog.close();
+      editing = undefined;
       entries = [];
       hasEarlier = false;
       sending = false;
@@ -249,12 +278,12 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       draft.value = drafts.get(friend?.id) || '';
       drafts.delete(friend?.id);
       flagDraft();
-      editSave.disabled = send.disabled = earlier.disabled = false;
+      editBody.readOnly = editSave.disabled = send.disabled = earlier.disabled = false;
       clear.disabled = false;
       draw();
       if (friend) loading(status, 'Loading messages');
-    } else if (renamed) draw();
-    if (opening || changed) void refresh();
+    } else if (renamed || opening) draw();
+    if (opening || changed || renamed) void refresh();
   }
 
   scroll.addEventListener('scroll', () => {
@@ -314,7 +343,7 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
     const key = Symbol();
     request = key;
     sending = true;
-    editSave.disabled = send.disabled = earlier.disabled = clear.disabled = true;
+    editBody.readOnly = editSave.disabled = send.disabled = earlier.disabled = clear.disabled = true;
     status.textContent = editError.textContent = '';
     try {
       const action = deleting ? 'delete-message' : 'edit-message';
@@ -322,41 +351,58 @@ export function createFriendMessages({ api, get, accountHeader, showNotification
       if (request !== key) return;
       if (deleting) entries = entries.filter(entry => entry.id !== id);
       else entries = entries.map(entry => entry.id === id ? { ...entry, ...changed } : entry);
-      if (editDialog.open) editDialog.close();
+      if (id === editing) editing = undefined;
       onLatest(friend.id, entries.at(-1));
       notify(deleting ? 'Message deleted.' : 'Message updated.');
       draw();
-      draft.focus();
+      if (editing === undefined) draft.focus();
     } catch (error) {
       if (request !== key) return;
-      (editDialog.open ? editError : status).textContent = error.message;
+      (editing === id ? editError : status).textContent = error.message;
     } finally {
       if (request === key) {
         request = undefined;
         sending = false;
-        editSave.disabled = earlier.disabled = clear.disabled = false;
+        editBody.readOnly = editSave.disabled = earlier.disabled = clear.disabled = false;
         send.disabled = false;
         if (!entries.length) void refresh();
       }
     }
   }
 
+  function cancelEdit() {
+    if (editBody.readOnly) return;
+    const row = entries.findIndex(entry => entry.id === editing);
+    editing = undefined;
+    draw();
+    list.children[row]?.querySelector('[aria-label="Edit message"]')?.focus();
+  }
+  editForm.querySelector('[type=button]').onclick = cancelEdit;
   editForm.onsubmit = event => {
-    if (event.submitter?.value === 'cancel') {
-      if (sending) event.preventDefault();
+    event.preventDefault();
+    const text = editBody.value.trim();
+    if (!text) {
+      editError.textContent = 'Enter a message to save your edit.';
       return;
     }
-    event.preventDefault();
-    void changeMessage(editing, editBody.value.trim());
+    if (editing !== undefined) void changeMessage(editing, text);
   };
-  editDialog.addEventListener('cancel', event => {
-    if (sending) event.preventDefault();
-  });
+  editBody.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelEdit();
+    } else if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      editForm.requestSubmit();
+    }
+  };
   editBody.oninput = () => { editError.textContent = ''; };
 
   clear.onclick = async () => {
+    const chatId = friend?.id;
     if (!friend || sending || !entries.length ||
-        !window.confirm('Clear your history with ' + (friend.name || '@' + friend.username) + '? Other people keep their copies.')) return;
+        !await ask('Your messages with ' + (friend.name || '@' + friend.username) + ' will disappear from your history. Others keep their copies.', 'Clear history') || chatId !== friend?.id || sending) return;
     const key = Symbol();
     request = key;
     sending = true;

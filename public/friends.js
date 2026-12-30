@@ -1,4 +1,4 @@
-import { loading } from './ui.js';
+import { ask, loading } from './ui.js';
 import { handleLink, linkHandles } from './profiles.js';
 import { createFriendMessages } from './friend-messages.js';
 
@@ -23,6 +23,62 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   const inviteForm = get('join-invite-form');
   const removeFriend = get('friend-remove');
   const chatPanel = get('chat');
+  const requestStatus = get('request-status');
+  const shortcut = get('friend-shortcut');
+  const addFriend = get('add-friend');
+  const preview = get('request-preview');
+  const bars = preview.querySelector('.request-bars');
+  addFriend.addEventListener('click', event => {
+    if (email && preview.hidden && (event.pointerType === 'touch' || (event.detail && matchMedia('(hover: none)').matches))) {
+      event.preventDefault();
+      showRequests();
+    }
+  });
+  get('open-add-friend').onclick = () => {
+    hideRequests();
+    location.hash = 'add-friend';
+  };
+  let dismissTimer;
+  function hideRequests() {
+    clearTimeout(dismissTimer);
+    preview.hidden = true;
+    addFriend.setAttribute('aria-expanded', 'false');
+  }
+  function showRequests() {
+    clearTimeout(dismissTimer);
+    if (!email || !preview.hidden) return;
+    preview.hidden = false;
+    addFriend.setAttribute('aria-expanded', 'true');
+    bars.firstElementChild.open = !!state?.incoming.length;
+    bars.lastElementChild.open = !!state?.outgoing.length;
+    if (!state) void refresh();
+  }
+  shortcut.onpointerenter = event => {
+    if (event.pointerType === 'mouse') showRequests();
+  };
+  shortcut.onpointerleave = event => {
+    if (event.pointerType !== 'mouse') return;
+    dismissTimer = setTimeout(() => {
+      if (!preview.contains(document.activeElement) || !document.activeElement.matches(':focus-visible')) hideRequests();
+    }, 180);
+  };
+  shortcut.onfocusout = event => {
+    if (!shortcut.contains(event.relatedTarget) && !shortcut.matches(':hover')) hideRequests();
+  };
+  shortcut.onkeydown = event => {
+    if (event.key === 'Escape') {
+      hideRequests();
+      addFriend.focus();
+    } else if (event.key === 'ArrowDown' && event.target === addFriend && email) {
+      event.preventDefault();
+      showRequests();
+      preview.querySelector('summary').focus();
+    }
+  };
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented && addFriend.contains(event.target)) return;
+    if (!preview.contains(event.target) || event.target.closest('[data-profile]')) hideRequests();
+  });
   let email = '';
   let active = '';
   let state;
@@ -38,7 +94,10 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     get('friend-handle').textContent = name ? '@' + name : '';
     profileForm.hidden = !state || !editing;
     get('cancel-handle').hidden = !name;
-    if (!usernameEdited) profileForm.elements.username.value = name || '';
+    if (!usernameEdited) {
+      profileForm.elements.username.value = name || '';
+      get('friend-name-help').textContent = nameHint;
+    }
   }
   get('edit-handle').onclick = () => {
     editingHandle = true;
@@ -54,7 +113,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   let chatDraft;
   let unread = new Set();
   let lastUnread = "";
-  const messages = createFriendMessages({ api, get, accountHeader, avatar, onLatest(id, entry) {
+  const messages = createFriendMessages({ api, get, accountHeader, avatar, myName: () => state?.username, onLatest(id, entry) {
     const chat = [...(state?.friends || []), ...(state?.groups || [])].find(item => item.id === id);
     if (!chat) return;
     const preview = entry ? (entry.own ? 'You: ' : entry.username ? entry.username + ': ' : '') + entry.body.slice(0,120) : undefined;
@@ -184,9 +243,9 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     groupDialog.showModal();
     groupForm.elements.groupName.select();
   };
-  get('delete-group').onclick = () => {
+  get('delete-group').onclick = async () => {
     const group = selectedFriend;
-    if (!group?.isCreator || !confirm('Delete “' + group.name + '” and all messages for everyone? This cannot be undone.')) return;
+    if (!group?.isCreator || !await ask('Everyone will lose access to “' + group.name + '” and its messages. This can’t be undone.', 'Delete group')) return;
     void perform(get('delete-group'), panelStatus, async current => {
       await call('delete-group', { friend: group.id });
       if (current === epoch) await refresh();
@@ -238,15 +297,16 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       await refresh();
     });
   };
-  get('leave-group').onclick = () => {
-    if (!selectedFriend || !confirm('Leave ' + selectedFriend.name + '? You will lose access to this chat.')) return;
+  get('leave-group').onclick = async () => {
+    const group = selectedFriend;
+    if (!group || !await ask('You’ll lose access to the chat for “' + group.name + '”.', 'Leave group')) return;
     void perform(get('leave-group'), panelStatus, async current => {
-      await call('leave-group', { friend: selectedFriend.id });
+      await call('leave-group', { friend: group.id });
       if (current === epoch) await refresh();
     });
   };
 
-  function listRows(rows, actions = {}) {
+  function listRows(rows, actions, status) {
     return rows.map(friend => {
       const row = create('li', '');
       row.append(handleLink(friend.username));
@@ -257,7 +317,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
         button.type = 'button';
         button.className = 'button ' + (action === 'accept' ? 'primary' : action === 'decline' ? 'friend-request-decline' : 'outline');
         button.setAttribute('aria-label', label + ' request for @' + friend.username);
-        button.onclick = () => perform(button, panelStatus, async () => {
+        button.onclick = () => perform(button, status, async () => {
           const current = epoch;
           await call(action, { id: friend.id });
           if (current === epoch) await refresh();
@@ -282,12 +342,18 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       if (chatDraft?.id === linkedFriend.id) messages.prefill(chatDraft.text);
       chatFriend = chatDraft = undefined;
     }
-    const incoming = get('friend-incoming');
-    const outgoing = get('friend-outgoing');
-    incoming.hidden = !state?.incoming.length;
-    outgoing.hidden = !state?.outgoing.length;
-    incoming.lastElementChild.replaceChildren(...listRows(state?.incoming || [], { accept: 'Accept', decline: 'Decline' }));
-    outgoing.lastElementChild.replaceChildren(...listRows(state?.outgoing || [], { cancel: 'Cancel' }));
+    const count = state?.incoming.length || 0;
+    get('friend-request-count').textContent = count;
+    get('friend-request-count').hidden = !count;
+    get('add-friend').setAttribute('aria-label', count ? 'Add friend, ' + count + ' incoming requests' : 'Add friend');
+    for (const [panel, rows, actions] of [
+      [get('friend-incoming'), state?.incoming || [], { accept:'Accept', decline:'Decline' }],
+      [get('friend-outgoing'), state?.outgoing || [], { cancel:'Cancel' }]
+    ]) {
+      panel.querySelector('summary span').textContent = rows.length;
+      panel.classList.toggle('has-requests', Boolean(rows.length));
+      panel.querySelector('ul').replaceChildren(...listRows(rows, actions, requestStatus));
+    }
     panelStatus.textContent = !email ? (invite ? 'Sign in or create an account to accept your friend invite.' : 'Sign in to add friends.')
       : '';
     if (email && !state) loading(panelStatus, 'Loading friends');
@@ -322,6 +388,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       const response = await api(active === 'chat' ? 'friends?chats=1' : 'friends', undefined, headers);
       if (id !== refreshId) return;
       state = response;
+      requestStatus.textContent = '';
       draw();
     } catch (error) {
       if (id !== refreshId) return;
@@ -330,6 +397,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
         draw();
       }
       panelStatus.textContent = error.message;
+      if (!preview.hidden) requestStatus.textContent = error.message;
       if (!friendPage.hidden) dialogStatus.textContent = error.message;
     }
   }
@@ -347,6 +415,9 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     const changedAccount = account !== email;
     if (changedAccount) {
       groupDialog.close();
+      hideRequests();
+      get('friend-incoming').open = get('friend-outgoing').open = false;
+      requestStatus.textContent = '';
       search.value = '';
       email = account;
       if (chatDraft) chatFriend = chatDraft = undefined;
@@ -367,7 +438,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     active = selected;
     chatPanel.hidden = selected !== 'chat';
     if (changedView || changedAccount) draw();
-    if (selected && (changedView || changedAccount)) void refresh();
+    if (email && (changedView || changedAccount)) void refresh();
   }
 
   function openFriendPage() {
@@ -385,7 +456,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   get('friends-sign-in').onclick = openSignIn;
   removeFriend.onclick = async () => {
     const friend = selectedFriend;
-    if (!friend || !window.confirm('Remove @' + friend.username + '?')) return;
+    if (!friend || !await ask('@' + friend.username + ' will be removed from your friends.', 'Remove friend')) return;
     const keep = await chooseResolutionCopy(true);
     if (keep === undefined) return;
     void perform(removeFriend, panelStatus, async current => {
@@ -402,7 +473,15 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       if (current === epoch) panelStatus.textContent = '@' + friend.username + ' was removed.';
     });
   };
-  profileForm.elements.username.oninput = () => { usernameEdited = true; };
+  const nameHelp = get('friend-name-help');
+  const nameHint = nameHelp.textContent;
+  profileForm.elements.username.oninput = ({ target }) => {
+    usernameEdited = true;
+    const name = target.value;
+    nameHelp.textContent = /[^A-Za-z0-9_]/.test(name)
+      ? 'Use letters, numbers or underscores. The @ is already included.'
+      : name && name.length < 3 ? 'Choose at least 3 characters.' : nameHint;
+  };
   profileForm.onsubmit = event => {
     event.preventDefault();
     const name = profileForm.elements.username.value;
@@ -506,8 +585,8 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       dialogStatus.textContent = 'Copy the selected link to share your invite.';
     }
   }
-  document.addEventListener('visibilitychange', () => { if (active && !document.hidden) void refresh(); });
-  setInterval(() => { if (active && !document.hidden) void refresh(); }, 30_000);
+  document.addEventListener('visibilitychange', () => { if (email && !document.hidden) void refresh(); });
+  setInterval(() => { if (email && !document.hidden) void refresh(); }, 30_000);
   function openChat(friendId, text) {
     chatDraft = text ? { id: friendId, text } : undefined;
     search.value = '';

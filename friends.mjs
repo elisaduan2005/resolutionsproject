@@ -173,6 +173,9 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       );
     END;
   `);
+  if (!(await db.prepare('PRAGMA table_info(group_messages)').all()).some(column => column.name === 'event')) {
+    await db.exec('ALTER TABLE group_messages ADD COLUMN event TEXT');
+  }
   if (!(await db.prepare('PRAGMA table_info(chat_groups)').all()).some(column => column.name === 'creator')) {
     await db.exec('ALTER TABLE chat_groups ADD COLUMN creator INTEGER REFERENCES accounts(id) ON DELETE SET NULL');
   }
@@ -304,7 +307,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     if (other < 0) {
       const { cleared } = await member.get(-other, account);
       const rows = await db.prepare(`
-        SELECT m.id, m.sender = ? AS own, p.username, body, sent_at AS sentAt, edited
+        SELECT m.id, m.sender = ? AS own, p.username, body, sent_at AS sentAt, edited, m.event
         FROM group_messages m JOIN friend_profiles p ON p.account=m.sender
         WHERE recipient=? AND m.id>? AND m.id<? AND (body<>'')
         ORDER BY m.id DESC LIMIT 51
@@ -428,7 +431,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const replacement = typeof body === 'string' ? body.trim() : '';
     const message = await db.prepare(`
       SELECT id FROM ${table}
-      WHERE id = ? AND sender = ? AND recipient = ? AND (body <> '')
+      WHERE ${friend < 0 ? 'event IS NULL AND' : ''} id = ? AND sender = ? AND recipient = ? AND (body <> '')
     `).get(id, account, recipient);
     if (!message) return error(404, 'This sent message is no longer available.');
     if (!deleting && (!replacement || replacement.length > 1000)) {
@@ -1132,8 +1135,12 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       }
     }
     completed.sort((a, b) => b.end.localeCompare(a.end));
-    return ok({ ...memberInfo, own, canView, goals, completed, viewerName,
-      request, pending, friendCount: friends.length, friends: own ? friends.map(row => row.username) : [] });
+    // Share earned badges without award details or private challenge names.
+    const medals = canView
+      ? (await db.prepare('SELECT medal FROM account_medals WHERE account=?').all(id)).map(row => row.medal)
+      : [];
+    return ok({ ...memberInfo, own, canView, goals, completed, viewerName, medals,
+      request, pending, friendCount: friends.length, friends: canView ? friends.map(row => row.username) : [] });
   }
 
   async function update(account, action, data) {
@@ -1182,7 +1189,11 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       } else {
         const name = typeof data.name === 'string' ? data.name.trim() : '';
         if (!name || name.length > 60 || containsSlur(name)) return error(400, 'Choose a different group name.');
-        await db.prepare('UPDATE chat_groups SET name=? WHERE id=?').run(name, -id);
+        const renamed = await db.prepare('UPDATE chat_groups SET name=? WHERE id=? AND name<>?').run(name, -id, name);
+        if (renamed.changes) {
+          await db.prepare(`INSERT INTO group_messages(sender, recipient, client_key, body, sent_at, event)
+            VALUES(?,?,?,?,?,'rename')`).run(account, -id, randomUUID(), 'changed the group name to “' + name + '”', Date.now());
+        }
       }
       return ok({ id });
     }

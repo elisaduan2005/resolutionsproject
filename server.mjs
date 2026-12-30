@@ -51,6 +51,12 @@ await db.exec(`
   CREATE TABLE IF NOT EXISTS calendar_flows (state TEXT PRIMARY KEY, verifier TEXT, expires INTEGER, session TEXT NOT NULL, purpose TEXT NOT NULL DEFAULT 'read');
   CREATE TABLE IF NOT EXISTS calendar_connections (account INTEGER PRIMARY KEY REFERENCES accounts(id), credential TEXT NOT NULL);
 `);
+if (!(await db.prepare('PRAGMA table_info(accounts)').all()).some(column => column.name === 'appearance')) {
+  await db.exec("ALTER TABLE accounts ADD COLUMN appearance TEXT NOT NULL DEFAULT 'light'");
+}
+if (!(await db.prepare('PRAGMA table_info(accounts)').all()).some(column => column.name === 'flower')) {
+  await db.exec("ALTER TABLE accounts ADD COLUMN flower TEXT NOT NULL DEFAULT 'Cosmos'");
+}
 if (!(await db.prepare('PRAGMA table_info(accounts)').all()).some(column => column.name === 'theme')) {
   await db.exec("ALTER TABLE accounts ADD COLUMN theme TEXT NOT NULL DEFAULT 'white'");
 }
@@ -75,14 +81,15 @@ const notificationEmail = await createNotificationEmail(db, {
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
 const friendActions = new Set(['follow', 'restore-completion', 'restore-resolution', 'hide-completion', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
-const assets = new Map([['/ui.js', ['ui.js', 'text/javascript']], ['/flower.svg', ['flower.svg', 'image/svg+xml']], ['/flower-unread.svg', ['flower-unread.svg', 'image/svg+xml']], ['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+const assets = new Map([['/flowers.js', ['flowers.js', 'text/javascript']], ['/ui.js', ['ui.js', 'text/javascript']], ['/flower.svg', ['flower.svg', 'image/svg+xml']], ['/flower-unread.svg', ['flower-unread.svg', 'image/svg+xml']], ['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+const flowerNames = new Set(['Cosmos','Daisy','Sunflower','Rose','Aster','Lily']);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const feedbackLimit = createRateLimiter(15 * 60_000);
 const ownsInbox = async id => Boolean(await db.prepare('SELECT 1 FROM feedback_owner WHERE account=?').get(id));
 const accountSession = async account => ({
   feedbackOwner: await ownsInbox(account.id),
   hasAvatar: Boolean((await db.prepare('SELECT avatar IS NOT NULL AS present FROM memberships WHERE account=?').get(account.id))?.present),
-  email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme });
+  email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme, appearance: account.appearance, flower: account.flower === 'Poppy' ? 'Rose' : account.flower });
 const hash = value => createHash('sha256').update(value).digest('hex');
 const lifetime = 60 * 60 * 24 * 30;
 const cookiePrefix = secure ? '__Host-' : '';
@@ -522,7 +529,7 @@ createServer(async (req, res) => {
       return await calendarEvents(res, account, hash(token), new Date(start).toISOString(), new Date(end).toISOString());
     }
     if (req.method !== 'POST' || (!friendActions.has(friendAction) &&
-        !['/api/feedback', '/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/profile', '/api/tracker', '/api/theme', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
+        !['/api/feedback', '/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/profile', '/api/tracker', '/api/theme', '/api/flower', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
       return json(res, 404, { error: 'Page not found.' });
     }
     if (!sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Resolve to make this change.' });
@@ -636,12 +643,22 @@ createServer(async (req, res) => {
       if (!cookies) return json(res, 401, signInError);
       return json(res, 200, {}, { 'Set-Cookie': cookies });
     }
+    if (path === '/api/flower') {
+      if (!account || account.email !== data.email || await activeAccount(hash(token)) !== account.id) {
+        return json(res, 401, signInError);
+      }
+      if (!flowerNames.has(data.flower)) return json(res, 400, { error: 'Invalid flower.' });
+      await db.prepare('UPDATE accounts SET flower = ? WHERE id = ?').run(data.flower, account.id);
+      return json(res, 200, {});
+    }
     if (path === '/api/theme') {
       if (!account || account.email !== data.email || await activeAccount(hash(token)) !== account.id) {
         return json(res, 401, { error: 'Sign in to this account again to save its theme.' });
       }
       if (!themes.has(data.theme)) return json(res, 400, { error: 'Invalid theme.' });
-      await db.prepare('UPDATE accounts SET theme = ? WHERE id = ?').run(data.theme, account.id);
+      const appearance = data.appearance ?? account.appearance;
+      if (!['light', 'dark', 'auto'].includes(appearance)) return json(res, 400, { error:'Invalid appearance.' });
+      await db.prepare('UPDATE accounts SET theme = ?, appearance = ? WHERE id = ?').run(data.theme, appearance, account.id);
       return json(res, 200, {});
     }
     if (path === '/api/tracker') {
