@@ -52,8 +52,13 @@ test('manual sync restores a cancelled instance only for a managed series and ve
     { id:'unrelated', recurringEventId:'other', status:'cancelled', originalStartTime:{ date:goal.start } }
   ];
   const writes = [];
+  const selections = [];
   t.mock.method(globalThis,'fetch',async (url, options) => {
     if (options.method === 'GET') return Response.json({ items });
+    if (url.endsWith('/users/me/calendarList/calendar')) {
+      selections.push([options.method, JSON.parse(options.body)]);
+      return Response.json({ selected:true });
+    }
     writes.push([options.method,url,JSON.parse(options.body)]);
     items[1].status = 'confirmed';
     return Response.json(items[1]);
@@ -76,6 +81,12 @@ test('manual sync restores a cancelled instance only for a managed series and ve
   }
   assert.equal((await run(false)).restored,0);
   assert.equal(writes.length,0);
+  assert.deepEqual(selections, [['PATCH', { selected:true, hidden:false }]]);
+  await db.prepare('UPDATE accounts SET tracker=? WHERE id=1').run(JSON.stringify({ ...tracker, checks:{} }));
+  sync.kick();
+  for (let i=0; i<60 && (await sync.status(1)).pending; i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal((await sync.status(1)).pending,false);
+  assert.equal(selections.length,1);
   const receipt = await run(true);
   assert.equal(receipt.restored,1);
   assert.equal(receipt.count,1);

@@ -69,7 +69,7 @@ In **Chat**, choose an accepted friend to open your conversation. Conversations 
 
 ### Feedback inbox
 
-Signed-in users can select **Give feedback** in the footer or About Resolve. The database stores the message, submission time and optional reply email. Feedback stays in the app. The inbox in Settings loads the newest 20 entries first and offers older pages. Selecting a reply address opens the owner's email app.
+Signed-in users can select **Give feedback** in the footer or About Resolve. The database stores the message, submission time and the signed-in account’s email for replies. Feedback stays in the app. The inbox in Settings loads the newest 20 entries first and offers older pages. Selecting a reply address opens the owner's email app.
 
 Inbox access is specific to each database. When setting up a separate deployment, verify the intended owner’s account ID in that database and add that ID to the `feedback_owner` table using the database console. Avoid copying IDs between environments. Removing the row revokes inbox access.
 

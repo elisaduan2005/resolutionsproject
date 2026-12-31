@@ -38,6 +38,11 @@ export function tourData(today, editorial = false) {
     'friends/challenge-medals': { collection:['first-check','first-week','host'].map(id => ({ id, celebrated:true })) },
   };
   if (editorial) {
+    responses['friends/activity'].received = [
+      { title:'Morning walk', kudos:2, kudosSenders:['mira','lily'] },
+      { title:'Practice piano', kudos:1, kudosSenders:['noah'] }
+    ];
+    activity[1].goals[2].state = 'off';
     const completed = ['Finish a sketchbook', 'Run a 5K'].map((title,i) => ({
       title, category:i ? 'Health' : 'Personal', key:String(i), end:dateKey(addDays(today, -14 - i*8))
     }));

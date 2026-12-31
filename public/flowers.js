@@ -1,7 +1,7 @@
 // Petal silhouettes, light, midtone, shadow, disk and pollen.
 const flowers = {
   Cosmos: [8,'M0 1Q-17-19-12-34L-7-32L-4-37L1-34L6-37L11-33Q17-22 0 1','#ffe6ef','#e66f9a','#92234d','#98441a','#ffcf56',7],
-  Daisy: [20,'M0 1Q-7-24-4-33Q0-41 4-34Q7-24 0 1','#fff','#fffef6','#aca3b6','#db8121','#ffd451',9],
+  'Forget-me-not': [5,'M0 2C-6-7-23-12-20-26C-18-37-7-40 0-36C9-41 20-35 20-24C21-12 7-7 0 2','#b8e2ff','#5aabf3','#285ec1','#ffc336','#fff296',6],
   Sunflower: [24,'M0 0Q-9-20-3-30L1-39Q2-32 5-28Q9-22 0 0','#fff485','#ffbb16','#ae4705','#4d291c','#a56025',15],
   Rose: [7,'M-11-8C-24-10-28-28-15-34Q-8-39 0-35C9-39 23-35 21-24Q19-12 5-6Z','#ffb6c5','#d43258','#720e36'],
   Aster: [28,'M0 2C-1-11-8-32-1-37C6-33 3-14 0 2','#f4eaff','#a985e3','#492783','#c47514','#ffdc60',8],
@@ -29,7 +29,7 @@ function bloom(name) {
     }
     return art + `<path d="M-5 2C-7-5 5-7 4-1Q3 3-1 1Q2-3-5 2" fill="${mid}" stroke="${light}" stroke-width=".85"/>`;
   }
-  const layers = ['Aster','Sunflower','Daisy'].includes(name) ? 2 : 1;
+  const layers = ['Aster','Sunflower'].includes(name) ? 2 : 1;
   for (let layer = 0; layer < layers; layer++) {
     for (let i = 0; i < count; i++) {
       const angle = 360 * (i + layer * .5) / count + Math.sin(i * 9) * 2;
@@ -39,6 +39,11 @@ function bloom(name) {
         <path d="M0-4Q-2-18 0-32Q-1-15 2-7" fill="${light}" opacity=".4"/>
         <path d="M0-6Q-3-16-2-27M0-7Q3-17 2-24" stroke="${dark}" stroke-width=".38" opacity=".35" fill="none"/>
       </g>`;
+    }
+  }
+  if (name === 'Forget-me-not') {
+    for (let i = 0; i < 5; i++) {
+      art += `<path transform="rotate(${i * 72})" d="M-5-4Q-5-9 0-15Q5-9 5-4Z" fill="#fffdf0"/>`;
     }
   }
   art += `<circle r="${r}" fill="${disk}"/>`;

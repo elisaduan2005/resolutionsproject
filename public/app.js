@@ -50,11 +50,12 @@ const weekFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'nu
 let tracker = { goals: [], checks: {} };
 let email = '';
 let offset = 0;
-let view = 'week';
+let view = 'month';
 
 const calendarReturn = new URLSearchParams(location.search);
 let plannerTab = calendarReturn.has('calendar') || calendarReturn.has('calendarError') || calendarReturn.has('calendarSyncError') ? 'other-views' : 'check-in';
 let chatLink = location.hash.match(/^#chat(?:=([1-9]\d*))?$/);
+if (designPreview && location.hash === '#activity') plannerTab = 'activity';
 if (chatLink || location.hash === '#friends') plannerTab = 'chat';
 try {
   const savedLink = !sampleApi && sessionStorage.getItem('resolve-open-friend-tab');
@@ -161,7 +162,60 @@ const historyLabels = {
   pending: ['○', 'Upcoming or due today'], off: ['–', 'Not scheduled'],
 };
 const historyFilter = get('history-filter');
-historyFilter.onchange = () => render();
+const resolutionMenu = get('resolution-menu');
+function closeFilter() {
+  resolutionMenu.hidden = true;
+  historyFilter.setAttribute('aria-expanded', 'false');
+}
+function openFilter() {
+  const choices = [{ id:'', title:'All resolutions', category:'All resolutions' }, ...personalResolutions()];
+  resolutionMenu.replaceChildren(...choices.map(goal => {
+    const item = element('button');
+    item.type = 'button';
+    item.tabIndex = -1;
+    item.setAttribute('role', 'menuitemradio');
+    item.setAttribute('aria-checked', String(historyFilter.value === goal.id));
+    item.append(icon(goal.category), element('span', '', goal.title));
+    item.onclick = () => {
+      historyFilter.value = goal.id;
+      closeFilter();
+      historyFilter.focus();
+      render();
+    };
+    return item;
+  }));
+  historyFilter.setAttribute('aria-expanded', 'true');
+  resolutionMenu.hidden = false;
+  const bounds = historyFilter.getBoundingClientRect();
+  resolutionMenu.style.left = Math.min(0, innerWidth - bounds.left - resolutionMenu.offsetWidth - 12) + 'px';
+  resolutionMenu.querySelector('[aria-checked=true]').focus();
+}
+historyFilter.onclick = () => resolutionMenu.hidden ? openFilter() : closeFilter();
+get('filter-control').onkeydown = event => {
+  const key = event.key;
+  if (key === 'Escape') {
+    closeFilter();
+    historyFilter.focus();
+    return;
+  }
+  if (key === 'Tab' && !resolutionMenu.hidden) {
+    historyFilter.focus();
+    closeFilter();
+    return;
+  }
+  if (!['ArrowDown','ArrowUp','Home','End'].includes(key)) return;
+  event.preventDefault();
+  if (resolutionMenu.hidden) return openFilter();
+  const rows = [...resolutionMenu.children];
+  const index = rows.indexOf(document.activeElement);
+  const next = key === 'Home' ? 0 : key === 'End' ? rows.length - 1 :
+    (index + (key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+  rows[next].focus();
+};
+document.addEventListener('click', event => {
+  if (!event.target.closest('#filter-control')) closeFilter();
+});
+window.addEventListener('resize', closeFilter);
 
 function dailyGoals(date) {
   const day = dateKey(date);
@@ -233,6 +287,9 @@ function completionCalendar({ weekly, weekdays, days }, exporting = false) {
     button.setAttribute('aria-label', button.title);
     if (weekly || exporting) button.append(element('small', '', weekdayFormat.format(day)));
     button.append(element('strong', '', day.getDate()));
+    if (!weekly && !exporting && completed.length) {
+      button.append(element('span', 'mobile-check-count', '✓ ' + completed.length));
+    }
     for (const goal of completed) {
       const item = element('span', 'completion-item');
       item.style.setProperty('--completion-tint', (categories[goal.category] || categories.Personal)[1]);
@@ -352,7 +409,7 @@ function setupReportPicker() {
     week = weekFor(anchor);
     year = anchor.getFullYear();
     selected = new Set([anchor.getMonth()]);
-    get('report-filter').textContent = historyFilter.selectedOptions[0].textContent;
+    get('report-filter').textContent = historyFilter.firstElementChild.textContent;
     dialog.querySelector('input[value="' + type + '"]').checked = true;
     update();
     dialog.showModal();
@@ -392,9 +449,10 @@ setupReportPicker();
 
 function renderOverview(start) {
   const all = personalResolutions();
-  const filter = historyFilter.value;
-  historyFilter.replaceChildren(new Option('All resolutions', ''), ...all.map(goal => new Option(goal.title, goal.id)));
-  if (all.some(goal => goal.id === filter)) historyFilter.value = filter;
+  const selected = all.find(goal => goal.id === historyFilter.value);
+  if (!selected) historyFilter.value = '';
+  historyFilter.firstElementChild.textContent = selected?.title || 'All resolutions';
+  historyFilter.setAttribute('aria-label', 'Filter by resolution, ' + historyFilter.firstElementChild.textContent);
   const goals = all.filter(goal => !historyFilter.value || goal.id === historyFilter.value);
   const overview = get('overview');
   overview.className = 'history-' + view;
@@ -453,7 +511,8 @@ function render() {
   get('check-in').hidden = !daily;
   get('other-views').hidden = !other;
   get('view-switch').hidden = !other;
-  historyFilter.hidden = !other;
+  get('filter-control').hidden = !other;
+  if (!other) closeFilter();
   get('planner-dashboard').classList.toggle('daily-view', daily);
   const friendsView = plannerTab === 'chat';
   const activityView = plannerTab === 'activity';
@@ -483,6 +542,7 @@ function render() {
   if (other) {
     if (!weekly && !jumpDate.value.startsWith(dateKey(start).slice(0, 7))) jumpDate.value = dateKey(start);
     renderOverview(start);
+    if (!syncState && !sampleApi) void refreshSync();
     return;
   }
   if (!daily) return;
@@ -1593,12 +1653,7 @@ function setupAccount(mode) {
   get('account-email').textContent = email;
   get('account-invite-note').hidden = signedIn || !friendsUI.hasInvite();
   get('credentials').hidden = signedIn;
-  get('google-signup').hidden = signedIn || linking;
-  get('google-note').hidden = googleEnabled;
-  const googleButton = get('google-signup').querySelector('a');
-  googleButton.setAttribute('aria-disabled', String(!googleEnabled));
-  if (googleEnabled) googleButton.href = '/auth/google';
-  else googleButton.removeAttribute('href');
+  get('google-signup').hidden = signedIn || linking || !googleEnabled;
   accountForm.elements.email.disabled = signedIn;
   accountForm.elements.password.disabled = signedIn;
   accountForm.elements.password.autocomplete = creating ? 'new-password' : 'current-password';
@@ -1731,7 +1786,7 @@ function applySession(session) {
   challengeCheckQueue = Promise.resolve();
   queuedChallengeChecks = 0;
   email = session.email || '';
-  get('my-profile').hidden = get('sign-out').hidden = !email;
+  get('my-profile').hidden = get('profile-menu').hidden = get('sign-out').hidden = !email;
   get('profile-initial').textContent = email.slice(0, 1).toUpperCase();
   profilePicture(session.hasAvatar);
   document.body.classList.toggle('welcoming', !email);
@@ -1747,6 +1802,8 @@ function applySession(session) {
   get('flower-status').textContent = '';
   applyTheme(email ? session.theme : 'white', session.appearance);
   resetCalendar();
+  view = 'month';
+  selectedMonth = monthStart(today);
   offset = 0;
   dailyOffset = 0;
   render();
@@ -1779,7 +1836,7 @@ new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty('--header-height', entry.target.offsetHeight + 'px');
 }).observe(document.querySelector('.top'));
 const profileNav = get('profile-nav');
-const profileTrigger = get('my-profile');
+const profileTrigger = get('profile-menu');
 function toggleProfileLinks(open) {
   get('profile-links').hidden = !open;
   profileTrigger.setAttribute('aria-expanded', String(open));
@@ -1852,7 +1909,16 @@ async function showPage(hash = location.hash) {
     if (request === profileRequest) get('profile-status').textContent = error.message;
   }
 }
-window.addEventListener('hashchange', () => { window.scrollTo(0, 0); void showPage(); });
+window.addEventListener('hashchange', () => {
+  // Pasting a same-origin invitation can change only the fragment.
+  const invited = friendsUI.readInvite();
+  window.scrollTo(0, 0);
+  void showPage();
+  if (invited) {
+    if (email) void friendsUI.promptInvite();
+    else openAccount('register');
+  }
+});
 for (const button of document.querySelectorAll('[data-guide-tab]')) {
   button.onclick = () => {
     location.hash = '';
@@ -2197,15 +2263,22 @@ function kudosButton(friend, goal, week, day) {
   return button;
 }
 
-function receivedKudos(goal) {
-  const count = '♥ ' + goal.kudos + ' Kudos';
-  if (!goal.kudosSenders?.length) return element('span', '', count);
+function receivedKudos(goals, week) {
+  const total = goals.reduce((sum, goal) => sum + goal.kudos, 0);
   const details = element('details', 'received-kudos');
-  const summary = element('summary', 'activity-kudos', count);
-  summary.setAttribute('aria-label', 'People who gave kudos for ' + goal.title);
-  const names = goal.kudosSenders.map(username => '@' + username).join(', ');
-  summary.title = names;
-  details.append(summary, linkHandles(element('p', 'received-kudos-names', names)));
+  details.open = Boolean(get('my-daily-ring').querySelector('.received-kudos[open]'));
+  const period = week === dateKey(weekFor(today)) ? 'this week' : 'week of ' + rangeFormat.format(parseDate(week));
+  const summary = element('summary', '', '♥  ' + total + ' kudos ' + period);
+  const list = element('ul');
+  for (const goal of goals) {
+    const row = element('li');
+    row.append(element('b', '', goal.title));
+    const names = goal.kudosSenders?.map(name => '@' + name);
+    row.append(names?.length ? linkHandles(element('div', '', new Intl.ListFormat('en').format(names)))
+      : element('div', '', goal.kudos + ' kudos'));
+    list.append(row);
+  }
+  details.append(summary, list);
   return details;
 }
 
@@ -2258,8 +2331,8 @@ function quickMessages(id, username) {
   return group;
 }
 
-function activitySections(activity, received, week, day) {
-  const sections = activity.map(({ id, username, goals, hasAvatar }) => {
+function activitySections(activity, week, day) {
+  return activity.map(({ id, username, goals, hasAvatar }) => {
     const { due, done } = friendDay(goals);
     const section = element('section', 'activity-card');
     const header = element('div', 'friend-progress');
@@ -2274,13 +2347,12 @@ function activitySections(activity, received, week, day) {
     chat.onclick = () => friendsUI.openChat(id);
     header.append(progressRing(done, due.length, { username, hasAvatar }), heading, chat);
     section.append(header, quickMessages(id, username));
-    if (!goals.length) return section;
+    if (!due.length) return section;
     const list = element('ul', 'friends-list');
     list.setAttribute('aria-label', '@' + username + '’s resolutions');
-    for (const goal of [...due, ...goals.filter(goal => goal.state === 'off')]) {
+    for (const goal of due) {
       const row = element('li', 'activity-resolution');
       const title = element('strong', '', goal.title);
-      if (goal.state === 'off') title.append(element('small', 'activity-off', 'Not scheduled for this day'));
       row.append(statusMark(goal.state), title);
       if (goal.state === 'done') row.append(kudosButton(id, goal, week, day));
       if (goal.kudosSenders?.length) {
@@ -2292,18 +2364,7 @@ function activitySections(activity, received, week, day) {
     header.after(list);
     return section;
   });
-  if (received?.length) {
-    const section = element('section', 'activity-card activity-received');
-    const list = element('ul', 'friends-list');
-    for (const goal of received) {
-      const row = element('li');
-      row.append(element('strong', '', goal.title), receivedKudos(goal));
-      list.append(row);
-    }
-    section.append(element('h3', '', 'Kudos you received this week'), list);
-    sections.push(section);
-  }
-  return sections;
+
 }
 
 function navigateActivityDay(direction) {
@@ -2384,11 +2445,12 @@ async function openChallengeChat(owner, goal, button) {
 challengeDialog.oncancel = event => { if (challengeSend.disabled) event.preventDefault(); };
 
 function renderGroupProgress(date) {
-  const cards = sharedChallenges().map(({ owner, goal, checks, peers }) => {
+  const cards = sharedChallenges().flatMap(({ owner, goal, checks, peers }) => {
     const members = [{ checks }, ...peers];
     const states = members.map(member => resolutionStatus(date, goal, member.checks, todayKey));
     const done = states.filter(state => state === 'done').length;
-    const total = states.some(state => state !== 'off') ? members.length : 0;
+    const total = states.filter(state => state !== 'off').length;
+    if (!total) return [];
     const card = element('article', 'friend-progress');
     const copy = element('div');
     copy.append(element('h4', '', goal.title));
@@ -2434,6 +2496,7 @@ async function refreshActivity() {
   if (displayedDay !== day) {
     get('leaderboard').hidden = true;
     get('activity-list').replaceChildren();
+    get('my-daily-ring').replaceChildren();
     get('activity-date').textContent = longWeekday.format(date) + ', ' + weekFormat.format(date);
     loading(get('activity-status'), 'Loading activity');
     get('activity-kudos-status').textContent = '';
@@ -2451,6 +2514,7 @@ async function refreshActivity() {
     const snapshot = JSON.stringify([day, activity, received, self, visible.done, visible.planned, own.done, own.planned]);
     if (snapshot === renderedActivity) return;
     renderedActivity = snapshot;
+    if (received?.length) summary.append(receivedKudos(received, week));
     get('my-daily-ring').replaceChildren(progressRing(own.done, own.planned, self), summary);
     renderLeaderboard(activity, { ...visible, ...self }, date);
     get('activity-status').replaceChildren();
@@ -2460,7 +2524,7 @@ async function refreshActivity() {
       get('activity-status').append(get('empty-bloom').content.cloneNode(true),
         element('span', 'empty-title', 'Grow together'), 'Invite a friend to share check-ins and cheer each other on.', invite);
     }
-    get('activity-list').replaceChildren(...activitySections(activity, received, week, day));
+    get('activity-list').replaceChildren(...activitySections(activity, week, day));
   } catch (error) {
     if (activityRequest !== request) return;
     renderedActivity = undefined;
@@ -2499,9 +2563,15 @@ async function beginCalendarConsent(path, headers) {
 
 function showSyncState(state) {
   syncState = state;
+  const feedback = get('sync-feedback');
+  feedback.textContent = state.error || (state.pending ? 'Syncing with Google Calendar…'
+    : state.enabled && state.receipt?.visibilityError ? 'Events synced. Open calendar settings to show Resolve in Google Calendar.'
+    : state.enabled && state.destination ? 'Synced to ' + state.destination : '');
   get('sync-destination').hidden = !state.authorized;
   get('sync-email').textContent = state.destination || 'Google account connected';
-  get('open-resolve-calendar').hidden = !state.hasCalendar;
+  const calendarLink = get('open-resolve-calendar');
+  calendarLink.hidden = !state.hasCalendar;
+  if (state.calendarUrl) calendarLink.href = state.calendarUrl;
   get('switch-calendar').disabled = false;
   syncToggle.checked = state.enabled;
   syncToggle.disabled = false;
@@ -2513,6 +2583,7 @@ function showSyncState(state) {
   syncNow.disabled = state.pending && !state.error;
   syncStatus.textContent = state.error || (syncConsentError ? 'Google did not grant access. Your previous settings are unchanged.'
     : state.pending ? 'Syncing past check-ins and scheduled dates…'
+    : state.enabled && receipt?.visibilityError ? 'Events synced. Open Resolve calendar above and select Resolve in the Google Calendar sidebar.'
     : state.enabled && receipt ? 'Google confirmed ' + receipt.count + ' events or series on the Resolve calendar at ' +
       new Date(receipt.at).toLocaleString() + '.' + (receipt.restored ? ' Restored ' + receipt.restored + (receipt.restored === 1 ? ' missing date.' : ' missing dates.') : '')
     : state.enabled ? 'Sync is on. Choose Sync now to verify events and restore missing dates.'
@@ -2522,6 +2593,7 @@ function showSyncState(state) {
 
 function openCalendarSync() {
   syncSection.showModal();
+  get('open-sync').setAttribute('aria-expanded', 'true');
   if (!email || !googleEnabled) {
     syncStatus.textContent = email ? 'Google Calendar is unavailable on this server.' : 'Sign in to connect Google Calendar.';
     return;
@@ -2530,16 +2602,17 @@ function openCalendarSync() {
   void refreshSync();
 }
 get('open-sync').onclick = openCalendarSync;
+syncSection.addEventListener('close', () => get('open-sync').setAttribute('aria-expanded', 'false'));
 
 async function refreshSync() {
-  if (!syncSection.open || syncRequest || document.hidden) return;
+  if ((!syncSection.open && plannerTab !== 'other-views') || syncRequest || document.hidden || !email || !googleEnabled || sampleApi) return;
   const request = Symbol();
   syncRequest = request;
   try {
     const result = await api('calendar/sync', undefined, accountHeader());
     if (syncRequest === request) showSyncState(result);
   } catch (error) {
-    if (syncRequest === request) syncStatus.textContent = error.message;
+    if (syncRequest === request) get('sync-feedback').textContent = syncStatus.textContent = error.message;
   } finally {
     if (syncRequest === request) syncRequest = undefined;
   }
@@ -2561,13 +2634,13 @@ get('switch-calendar').onclick = syncNow.onclick = syncToggle.onchange = async e
     const result = switching ? { needsConsent:true } : await api('calendar/sync', { enabled: syncToggle.checked, restore }, headers);
     if (syncRequest !== request) return;
     if (!result.needsConsent) { showSyncState(result); return; }
-    syncStatus.textContent = 'Opening Google to approve calendar sync…';
+    get('sync-feedback').textContent = syncStatus.textContent = 'Opening Google to approve calendar sync…';
     const url = await beginCalendarConsent('/auth/google/calendar/sync', headers);
     if (syncRequest === request) location.assign(url);
   } catch (error) {
     if (syncRequest !== request) return;
     showSyncState(syncState);
-    syncStatus.textContent = error.message;
+    get('sync-feedback').textContent = syncStatus.textContent = error.message;
   } finally {
     if (syncRequest === request) syncRequest = undefined;
   }
@@ -2575,6 +2648,8 @@ get('switch-calendar').onclick = syncNow.onclick = syncToggle.onchange = async e
 
 function resetCalendar() {
   syncSection.close();
+  get('sync-feedback').textContent = '';
+  get('open-resolve-calendar').removeAttribute('href');
   get('sync-destination').hidden = true;
   get('sync-email').textContent = '';
   syncRequest = undefined;
@@ -2679,7 +2754,7 @@ api('session').then(session => {
       else openAccount('register');
     }
     if (calendarReturn.has('calendar') || syncConsentError) {
-      if (email) openCalendarSync();
+      if (email && syncConsentError) openCalendarSync();
       history.replaceState(null, '', '/');
     }
   })

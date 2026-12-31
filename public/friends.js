@@ -1,16 +1,26 @@
-import { ask, loading } from './ui.js';
+import { ask, loading, notify } from './ui.js';
 import { handleLink, linkHandles } from './profiles.js';
 import { createFriendMessages } from './friend-messages.js';
 
 export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharingChanged, chatFriend, showNotifications, chooseResolutionCopy, beforeRemoveFriend }) {
   const storageKey = 'resolve-friend-invite';
-  const fragment = new URLSearchParams(location.hash.slice(1)).get('friend');
-  let invite = /^[a-f0-9]{48}$/.test(fragment || '') ? fragment : '';
-  try {
-    if (invite) sessionStorage.setItem(storageKey, invite);
-    else invite = sessionStorage.getItem(storageKey) || '';
-  } catch {}
-  if (fragment !== null) history.replaceState(null, '', location.pathname + location.search);
+  let invite = '';
+  function readInvite() {
+    const token = new URLSearchParams(location.hash.slice(1)).get('friend');
+    if (token === null) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    clearInvite();
+    if (!/^[a-f0-9]{48}$/.test(token)) {
+      notify('This invite link is invalid.');
+      return false;
+    }
+    invite = token;
+    try { sessionStorage.setItem(storageKey, invite); } catch {}
+    return true;
+  }
+  if (!readInvite()) {
+    try { invite = sessionStorage.getItem(storageKey) || ''; } catch {}
+  }
 
   const friendPage = get('add-friend-page');
   const profileForm = get('friend-profile-form');
@@ -25,59 +35,50 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   const chatPanel = get('chat');
   const requestStatus = get('request-status');
   const shortcut = get('friend-shortcut');
-  const addFriend = get('add-friend');
+  const trigger = get('add-friend');
   const preview = get('request-preview');
-  const bars = preview.querySelector('.request-bars');
-  addFriend.addEventListener('click', event => {
-    if (email && preview.hidden && (event.pointerType === 'touch' || (event.detail && matchMedia('(hover: none)').matches))) {
-      event.preventDefault();
-      showRequests();
-    }
-  });
-  get('open-add-friend').onclick = () => {
-    hideRequests();
-    location.hash = 'add-friend';
-  };
   let dismissTimer;
-  function hideRequests() {
+  function setRequests(open) {
     clearTimeout(dismissTimer);
-    preview.hidden = true;
-    addFriend.setAttribute('aria-expanded', 'false');
+    if (open && !email) return;
+    if (open && preview.hidden) {
+      get('friend-incoming').open = Boolean(state?.incoming.length);
+      get('friend-outgoing').open = Boolean(state?.outgoing.length);
+    }
+    preview.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open && !state) void refresh();
   }
-  function showRequests() {
-    clearTimeout(dismissTimer);
-    if (!email || !preview.hidden) return;
-    preview.hidden = false;
-    addFriend.setAttribute('aria-expanded', 'true');
-    bars.firstElementChild.open = !!state?.incoming.length;
-    bars.lastElementChild.open = !!state?.outgoing.length;
-    if (!state) void refresh();
-  }
-  shortcut.onpointerenter = event => {
-    if (event.pointerType === 'mouse') showRequests();
+  trigger.onclick = event => {
+    if (location.hash === '#add-friend') {
+      event.preventDefault();
+      setRequests(preview.hidden);
+    } else setRequests(false);
   };
+  trigger.onpointerenter = event => {
+    if (event.pointerType === 'mouse') setRequests(true);
+  };
+  shortcut.onpointerenter = () => clearTimeout(dismissTimer);
   shortcut.onpointerleave = event => {
-    if (event.pointerType !== 'mouse') return;
-    dismissTimer = setTimeout(() => {
-      if (!preview.contains(document.activeElement) || !document.activeElement.matches(':focus-visible')) hideRequests();
-    }, 180);
-  };
-  shortcut.onfocusout = event => {
-    if (!shortcut.contains(event.relatedTarget) && !shortcut.matches(':hover')) hideRequests();
+    if (event.pointerType === 'mouse' && !preview.contains(document.activeElement)) {
+      dismissTimer = setTimeout(() => setRequests(false), 180);
+    }
   };
   shortcut.onkeydown = event => {
     if (event.key === 'Escape') {
-      hideRequests();
-      addFriend.focus();
-    } else if (event.key === 'ArrowDown' && event.target === addFriend && email) {
+      setRequests(false);
+      trigger.focus();
+    } else if (event.key === 'ArrowDown' && !preview.contains(event.target)) {
       event.preventDefault();
-      showRequests();
+      setRequests(true);
       preview.querySelector('summary').focus();
     }
   };
+  shortcut.onfocusout = event => {
+    if (event.relatedTarget && !shortcut.contains(event.relatedTarget)) setRequests(false);
+  };
   document.addEventListener('click', event => {
-    if (event.defaultPrevented && addFriend.contains(event.target)) return;
-    if (!preview.contains(event.target) || event.target.closest('[data-profile]')) hideRequests();
+    if (!shortcut.contains(event.target) || event.target.closest('[data-profile]')) setRequests(false);
   });
   let email = '';
   let active = '';
@@ -414,8 +415,10 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   function show(selected, account) {
     const changedAccount = account !== email;
     if (changedAccount) {
+      link.value = '';
+      get('friend-open').removeAttribute('href');
       groupDialog.close();
-      hideRequests();
+      setRequests(false);
       get('friend-incoming').open = get('friend-outgoing').open = false;
       requestStatus.textContent = '';
       search.value = '';
@@ -519,7 +522,7 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     await refresh();
     if (current !== epoch || !invite || inviteDialog.open || !state?.invite) return;
     if (state.invite.own || state.invite.unavailable) {
-      if (state.invite.unavailable) get('status').textContent = 'This invite link has expired or is invalid.';
+      notify(state.invite.own ? 'This is your invite link. Share it with a friend.' : 'This invite link has expired or is invalid.');
       clearInvite();
       state.invite = undefined;
       draw();
@@ -561,24 +564,25 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
       if (current !== epoch) return;
       const url = new URL('/', location.origin);
       url.hash = new URLSearchParams({ friend: result.invite }).toString();
-      link.value = url.href;
-      await copyLink();
-      if (current !== epoch) return;
+      get('friend-open').href = link.value = url.href;
       get('friend-link-actions').hidden = false;
       get('friend-make-link').hidden = true;
+      await copyLink();
     });
   };
   const share = get('friend-share');
   share.hidden = typeof navigator.share !== 'function';
   share.onclick = async () => {
-    try { await navigator.share({ text: link.value }); }
-    catch (error) { if (error.name !== 'AbortError') dialogStatus.textContent = 'Use Copy invite to share the link.'; }
+    try { await navigator.share({ title:'Join me on Resolve', url:link.value }); }
+    catch (error) { if (error.name !== 'AbortError') await copyLink(); }
   };
   get('friend-copy').onclick = copyLink;
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(link.value);
-      dialogStatus.textContent = 'Invite copied.';
+      dialogStatus.textContent = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+        ? 'Copied. This local link only works on this device. Use the live site to invite friends on other devices.'
+        : 'Invite copied.';
     } catch {
       get('friend-link-actions').hidden = false;
       link.select();
@@ -595,5 +599,5 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     if (chatFriend && state) { draw(); if (chatFriend) void refresh(); }
   }
 
-  return { friends: () => state?.friends, refresh, show, openChat, openFriendPage, promptInvite, hasInvite: () => Boolean(invite) };
+  return { friends: () => state?.friends, refresh, show, openChat, openFriendPage, readInvite, promptInvite, hasInvite: () => Boolean(invite) };
 }

@@ -85,7 +85,7 @@ const assets = new Map([['/flowers.js', ['flowers.js', 'text/javascript']], ['/u
 assets.set('/exceljs.js', ['../node_modules/exceljs/dist/exceljs.min.js', 'text/javascript']);
 assets.set('/workbook.js', ['workbook.js', 'text/javascript']);
 assets.set('/report.css', ['report.css', 'text/css']);
-const flowerNames = new Set(['Cosmos','Daisy','Sunflower','Rose','Aster','Lily']);
+const flowerNames = new Set(['Cosmos','Forget-me-not','Sunflower','Rose','Aster','Lily']);
 const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const feedbackLimit = createRateLimiter(15 * 60_000);
 const ownsInbox = async id => Boolean(await db.prepare('SELECT 1 FROM feedback_owner WHERE account=?').get(id));
@@ -93,7 +93,7 @@ const accountSession = async account => ({
   feedbackOwner: await ownsInbox(account.id),
   username: (await db.prepare('SELECT username FROM friend_profiles WHERE account=?').get(account.id))?.username || '',
   hasAvatar: Boolean((await db.prepare('SELECT avatar IS NOT NULL AS present FROM memberships WHERE account=?').get(account.id))?.present),
-  email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme, appearance: account.appearance, flower: account.flower === 'Poppy' ? 'Rose' : account.flower });
+  email: account.email, tracker: JSON.parse(account.tracker), theme: account.theme, appearance: account.appearance, flower: account.flower === 'Poppy' ? 'Rose' : ['Daisy','Cornflower'].includes(account.flower) ? 'Forget-me-not' : account.flower });
 const hash = value => createHash('sha256').update(value).digest('hex');
 const lifetime = 60 * 60 * 24 * 30;
 const cookiePrefix = secure ? '__Host-' : '';
@@ -382,7 +382,11 @@ function calendarDestination(account) {
 
 async function calendarIntegrationStatus(account) {
   const target = await calendarDestination(account);
+  const link = new URL('https://calendar.google.com/calendar/');
+  if (target?.destination) link.searchParams.set('authuser', target.destination);
+  if (target?.calendar_id) link.searchParams.set('cid', target.calendar_id);
   return {
+    calendarUrl:link.href,
     ...await calendarSync.status(account),
     destination:target?.destination,
     hasCalendar:Boolean(target?.calendar_id),
@@ -584,14 +588,10 @@ createServer(async (req, res) => {
     if (path === '/api/feedback') {
       if (!matchesAccount(req, account)) return json(res, 401, { error: 'Sign in again to send feedback.' });
       const message = typeof data.message === 'string' ? data.message.trim() : '';
-      const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
       if (!message || message.length > 2000) return json(res, 400, { error: 'Enter 1–2,000 characters.' });
-      if (reply && (reply.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(reply))) {
-        return json(res, 400, { error: 'Check your reply email or leave it blank.' });
-      }
       if (feedbackLimit.consume(account.id, 5)) return json(res, 429, { error: 'Please wait 15 minutes before sending more feedback.' });
       const topic = ['Idea', 'Issue', 'Other'].includes(data.topic) ? data.topic : '';
-      await db.prepare('INSERT INTO feedback(message, reply, created) VALUES (?, ?, ?)').run(topic ? '[' + topic + '] ' + message : message, reply || null, Date.now());
+      await db.prepare('INSERT INTO feedback(message, reply, created) VALUES (?, ?, ?)').run(topic ? '[' + topic + '] ' + message : message, account.email, Date.now());
       return json(res, 201, {});
     }
     if (friendActions.has(friendAction)) {

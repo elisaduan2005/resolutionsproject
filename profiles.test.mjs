@@ -123,3 +123,24 @@ test('resolution undo restores check-ins once for the correct account and keeps 
   assert.deepEqual(tracker.checks,checks);
   assert.deepEqual(tracker.goals.map(g=>g.id),['walk','book']);
 });
+
+test('invite links preview without adding friends, accept once and expire', async () => {
+  const db = openDatabase(':memory:');
+  await db.exec("CREATE TABLE accounts(id INTEGER PRIMARY KEY, tracker TEXT DEFAULT '{}'); INSERT INTO accounts(id) VALUES (1),(2)");
+  const friends = await createFriends(db);
+  await friends.update(1, 'username', {username:'mira'});
+  await friends.update(2, 'username', {username:'rose'});
+  const { invite } = (await friends.update(1, 'invite', {})).body;
+  assert.match(invite, /^[a-f0-9]{48}$/);
+  assert.equal((await friends.list(1, invite)).body.invite.own, true);
+  const preview = (await friends.list(2, invite)).body;
+  assert.equal(preview.invite.username, 'mira');
+  assert.equal(preview.friends.length, 0);
+  assert.equal((await friends.update(1,'join',{invite})).status,400);
+  assert.equal((await friends.update(2,'join',{invite})).body.accepted,true);
+  assert.equal((await friends.update(2,'join',{invite})).body.alreadyFriends,true);
+  assert.equal((await friends.list(1)).body.friends.length,1);
+  await db.exec('UPDATE friend_profiles SET invite_expires=0');
+  assert.equal((await friends.list(2, invite)).body.invite.unavailable,true);
+  assert.equal((await friends.update(2,'join',{invite})).status,404);
+});

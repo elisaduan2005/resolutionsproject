@@ -125,7 +125,7 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
   async function toggle(account, turnOn, restore = false) {
     if (turnOn && !(await get.get(account))?.credential) return false;
     await db.prepare(`
-      UPDATE calendar_exports SET enabled = ?, restore_revision = CASE WHEN ? THEN revision + 1 END, revision = revision + 1, retry_at = 0, error = NULL WHERE account = ?
+      UPDATE calendar_exports SET enabled = ?, receipt = NULL, restore_revision = CASE WHEN ? THEN revision + 1 END, revision = revision + 1, retry_at = 0, error = NULL WHERE account = ?
     `).run(Number(turnOn), Number(turnOn && restore), account);
     if (turnOn) kick();
     return true;
@@ -243,14 +243,29 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
           verified.some(event => event.status === 'cancelled' && restored.has(event.id))) {
         throw new Error('Calendar verification failed');
       }
-      const receipt = JSON.stringify({ count:expected.size, restored:restored.size, at:Date.now(),
+      // Select Resolve when explicitly enabled or resynced. Ordinary tracker saves
+      // must respect later visibility changes in Google Calendar.
+      let visibilityError = Boolean(job.receipt && JSON.parse(job.receipt).visibilityError);
+      if (!job.receipt || !job.calendar_id) {
+        if (!await current()) return;
+        const entry = 'https://www.googleapis.com/calendar/v3/users/me/calendarList/' + encodeURIComponent(calendar);
+        try {
+          const response = await google(entry, 'PATCH', { selected:true, hidden:false });
+          const result = response.ok && await response.json();
+          visibilityError = !result || result.selected !== true || result.hidden === true;
+        } catch {
+          // Event verification already succeeded. Surface list errors separately.
+          visibilityError = true;
+        }
+      }
+      const receipt = JSON.stringify({ visibilityError, count:expected.size, restored:restored.size, at:Date.now(),
         link:synced.find(event => event.htmlLink?.startsWith('https://www.google.com/calendar/') ||
           event.htmlLink?.startsWith('https://calendar.google.com/'))?.htmlLink });
       await db.prepare(`
         UPDATE calendar_exports SET synced_revision = ?, retry_at = 0, error = NULL, receipt = ?,
           restore_revision = CASE WHEN restore_revision > ? THEN restore_revision END
-        WHERE account = ? AND credential = ? AND enabled = 1
-      `).run(job.revision, receipt, job.revision, job.account, job.credential);
+        WHERE account = ? AND credential = ? AND enabled = 1 AND revision = ?
+      `).run(job.revision, receipt, job.revision, job.account, job.credential, job.revision);
     } catch {
       await db.prepare(`
         UPDATE calendar_exports SET retry_at = ?, error = ?
