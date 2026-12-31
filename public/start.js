@@ -9,7 +9,7 @@ flower('Forget-me-not');
 
 const pictures = {alpine:'Alpine dawn', coast:'Golden coast', lake:'Blossom moon',
   beach:'Island breeze',flowers:'Spring petals',city:'Manhattan',paris:'Paris sunset',forest:'Redwood mist',
-  village:'Santorini',tulips:'Tulip sunrise',cabin:'Snowy retreat',aurora:'Northern lights'};
+  village:'Santorini',tulips:'Tulip sunrise',cabin:'Snowy retreat',meadow:'Coastal meadow'};
 const scenes = Object.keys(pictures);
 const hourSlot = () => Math.floor(Date.now() / 3600000);
 let displayedHour = hourSlot();
@@ -69,7 +69,7 @@ for (const [key,title] of Object.entries({rotate:'Change hourly',...pictures})) 
   $('#choices').append(button);
 }
 // Earlier versions saved alpine automatically even on a first visit.
-const savedScene = localStorage.resolveScene;
+const savedScene = localStorage.resolveScene === 'aurora' ? 'meadow' : localStorage.resolveScene;
 select(!savedScene || (!localStorage.resolveHourly && savedScene === 'alpine') ? 'rotate' : savedScene);
 localStorage.resolveHourly = '1';
 $('#choose').onclick = () => dialog.showModal();

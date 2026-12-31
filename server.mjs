@@ -87,7 +87,7 @@ for (const [file, type] of Object.entries({
   'dm.woff2': 'font/woff2', 'DM-Sans-LICENSE.txt':'text/plain',
   'start.css': 'text/css', 'start.js': 'text/javascript',
   'alpine.jpg': 'image/jpeg', 'coast.jpg': 'image/jpeg', 'lake.jpg': 'image/jpeg',
-  'village.jpg':'image/jpeg', 'cabin.jpg':'image/jpeg', 'tulips.jpg':'image/jpeg', 'aurora.jpg':'image/jpeg',
+  'village.jpg':'image/jpeg', 'cabin.jpg':'image/jpeg', 'tulips.jpg':'image/jpeg', 'meadow.jpg':'image/jpeg',
   'city.jpg':'image/jpeg', 'forest.jpg':'image/jpeg', 'flowers.jpg':'image/jpeg',
   'beach.jpg':'image/jpeg', 'paris.jpg':'image/jpeg',
 })) assets.set('/' + file, [file, type]);
