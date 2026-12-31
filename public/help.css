@@ -1,0 +1,20 @@
+@font-face{font-family:DM;src:url(/dm.woff2) format('woff2');font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:#fff8fa;color:#30282d;font:16px/1.6 DM,system-ui,sans-serif}
+header,footer,main{width:min(740px,90%);margin:auto}
+header,footer{display:flex;align-items:center;justify-content:space-between;padding:22px 0;gap:14px;flex-wrap:wrap}
+header{border-bottom:1px solid #eddce2}
+footer{border-top:1px solid #eddce2;font-size:14px;margin-top:40px}
+a{color:#902f59;font-weight:650;text-underline-offset:4px;overflow-wrap:anywhere}
+a:hover{color:#571b33}
+.brand{display:flex;align-items:center;gap:8px;font:700 28px Georgia,serif;letter-spacing:-1.2px;text-decoration:none;color:#30282d}
+h1,h2{font:400 clamp(38px,6vw,56px)/1.08 Georgia,serif;letter-spacing:-.04em;text-wrap:balance;margin:36px 0 14px}
+h2{font-size:28px;margin-top:30px}
+p{margin:10px 0;color:#50454b}
+small{color:#855368}
+details{border-bottom:1px solid #efdce4;padding:15px 0}
+summary{font-weight:650;cursor:pointer}
+section{background:#fff;border:1px solid #eedde4;border-radius:20px;padding:20px 24px;margin:28px 0}
+section h2{margin-top:0}
+.cta{display:inline-block;padding:10px 18px;color:white;background:#97325e;border-radius:12px;text-decoration:none;margin-top:12px}
+.cta:hover{color:white;background:#76234a}

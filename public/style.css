@@ -2130,3 +2130,4 @@ button,input,textarea,select{font-family:inherit}
 #copy-start{width:100%;margin-top:10px}
 #member-page .member-actions .profile-remove{background:var(--surface);color:var(--accent-hover);border:1px solid var(--line)}
 #member-page .member-actions .profile-remove:hover{background:var(--soft);border-color:var(--accent)}
+.site-footer a{color:var(--accent-hover);text-underline-offset:3px}

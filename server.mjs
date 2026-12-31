@@ -82,6 +82,9 @@ const notificationEmail = await createNotificationEmail(db, {
 });
 const friendActions = new Set(['follow', 'restore-completion', 'restore-resolution', 'hide-completion', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'delete-completion', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'daily-check', 'challenge-check', 'challenge-medals', 'ack-medals']);
 const assets = new Map([['/flowers.js', ['flowers.js', 'text/javascript']], ['/ui.js', ['ui.js', 'text/javascript']], ['/flower.svg', ['flower.svg', 'image/svg+xml']], ['/flower-unread.svg', ['flower-unread.svg', 'image/svg+xml']], ['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+assets.set('/privacy', ['privacy.html', 'text/html']);
+assets.set('/support', ['support.html', 'text/html']);
+assets.set('/help.css', ['help.css', 'text/css']);
 assets.set('/start', ['start.html', 'text/html']);
 for (const [file, type] of Object.entries({
   'dm.woff2': 'font/woff2', 'DM-Sans-LICENSE.txt':'text/plain',
@@ -455,7 +458,7 @@ createServer(async (req, res) => {
   const path = req.url.split('?')[0];
   const asset = assets.get(path);
   if (req.method === 'GET' && asset) {
-    const headers = path === '/start' ? {
+    const headers = ['/start','/support','/privacy'].includes(path) ? {
       ...securityHeaders,
       'Content-Security-Policy': securityHeaders['Content-Security-Policy'].replace('font-src ', "font-src 'self' "),
     } : securityHeaders;
