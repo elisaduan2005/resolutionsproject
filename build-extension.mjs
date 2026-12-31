@@ -13,7 +13,7 @@ const manifest = {
   host_permissions:['https://resolutionsproject.onrender.com/*'],
 };
 writeFileSync(join(dir,'manifest.json'),JSON.stringify(manifest,null,2));
-for (const name of ['start.html','start.js','start.css','flowers.js','schedule.js','alpine.jpg','coast.jpg','lake.jpg','city.jpg','forest.jpg','flowers.jpg','beach.jpg','paris.jpg','favicon.png','dm.woff2','DM-Sans-LICENSE.txt']) {
+for (const name of ['start.html','start.js','start.css','flowers.js','schedule.js','alpine.jpg','coast.jpg','lake.jpg','village.jpg','cabin.jpg','tulips.jpg','aurora.jpg','city.jpg','forest.jpg','flowers.jpg','beach.jpg','paris.jpg','favicon.png','dm.woff2','DM-Sans-LICENSE.txt']) {
   copyFileSync(new URL('./public/'+name,import.meta.url),join(dir,name));
 }
 writeFileSync(join(dir,'style.css'),readFileSync(new URL('./public/style.css',import.meta.url),'utf8').replace(/^@import .*\n/,''));

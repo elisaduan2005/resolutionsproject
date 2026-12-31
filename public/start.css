@@ -73,3 +73,4 @@ aside .row,aside p{color:var(--ink)}
   li{gap:7px}
 }
 @media(prefers-reduced-transparency:reduce){aside{background:var(--page)}}
+#choices [value=rotate]{grid-column:1/-1;padding:10px;background:var(--soft);color:var(--accent-hover);font-weight:600}

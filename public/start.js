@@ -8,7 +8,11 @@ const flower = setupFlowers(document.createElement('fieldset'), $('#flower'));
 flower('Forget-me-not');
 
 const pictures = {alpine:'Alpine dawn', coast:'Golden coast', lake:'Blossom moon',
-  beach:'Island breeze',flowers:'Spring petals',city:'Manhattan',paris:'Paris sunset',forest:'Redwood mist'};
+  beach:'Island breeze',flowers:'Spring petals',city:'Manhattan',paris:'Paris sunset',forest:'Redwood mist',
+  village:'Santorini',tulips:'Tulip sunrise',cabin:'Snowy retreat',aurora:'Northern lights'};
+const scenes = Object.keys(pictures);
+const hourSlot = () => Math.floor(Date.now() / 3600000);
+let displayedHour = hourSlot();
 const dialog = $('#background');
 function sidebar(hidden) {
   $('#panel').hidden = hidden;
@@ -43,25 +47,31 @@ async function paint(source) {
 function select(key) {
   if (key === 'personal' && localStorage.resolvePhoto) paint(localStorage.resolvePhoto);
   else {
-    const current = key === 'rotate' ? Object.keys(pictures)[Math.floor(Date.parse(dateKey(new Date())) / 86400000) % Object.keys(pictures).length] : key;
+    const current = key === 'rotate' ? scenes[hourSlot() % scenes.length] : key;
     paint((Object.hasOwn(pictures,current) ? current : 'alpine') + '.jpg');
   }
   if (key !== 'personal') localStorage.removeItem('resolvePhoto');
   localStorage.resolveScene = key;
   for (const button of $('#choices').children) button.ariaPressed = String(button.value === key);
 }
-for (const [key,title] of Object.entries({...pictures,rotate:'Change daily'})) {
+for (const [key,title] of Object.entries({rotate:'Change hourly',...pictures})) {
   const button = document.createElement('button');
   button.value = key;
-  const image = new Image();
-  image.alt = '';
-  image.loading = 'lazy';
-  image.src = (key === 'rotate' ? 'alpine' : key) + '.jpg';
-  button.append(image,title);
+  if (key !== 'rotate') {
+    const image = new Image();
+    image.alt = '';
+    image.loading = 'lazy';
+    image.src = key + '.jpg';
+    button.append(image);
+  }
+  button.append(title);
   button.onclick = () => { select(key); dialog.close(); };
   $('#choices').append(button);
 }
-select(localStorage.resolveScene || 'alpine');
+// Earlier versions saved alpine automatically even on a first visit.
+const savedScene = localStorage.resolveScene;
+select(!savedScene || (!localStorage.resolveHourly && savedScene === 'alpine') ? 'rotate' : savedScene);
+localStorage.resolveHourly = '1';
 $('#choose').onclick = () => dialog.showModal();
 $('#close').onclick = () => dialog.close();
 const picker = $('input[type=file]');
@@ -264,9 +274,12 @@ function tick() {
   const date = new Date();
   $('time').textContent = date.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}).replace(/[^0-9:]/g,'');
   $('#date').textContent = date.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'});
+  if (displayedHour !== hourSlot()) {
+    displayedHour = hourSlot();
+    if (localStorage.resolveScene === 'rotate') select('rotate');
+  }
   if (current !== dateKey(date)) {
     current = dateKey(date);
-    if (localStorage.resolveScene === 'rotate') select('rotate');
     refresh();
   }
 }
