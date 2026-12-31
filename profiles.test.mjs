@@ -144,3 +144,24 @@ test('invite links preview without adding friends, accept once and expire', asyn
   assert.equal((await friends.list(2, invite)).body.invite.unavailable,true);
   assert.equal((await friends.update(2,'join',{invite})).status,404);
 });
+
+test('completed deletion removes check-ins and survives stale saves, with personal undo', async () => {
+  const db = openDatabase(':memory:');
+  await db.exec('CREATE TABLE accounts(id INTEGER PRIMARY KEY, tracker TEXT); INSERT INTO accounts VALUES(1,NULL),(2,NULL)');
+  const friends = await createFriends(db);
+  const goal = {id:'run',title:'Run',start:'2026-01-01',duration:'week',repeat:'daily'};
+  const tracker = {goals:[goal],checks:{run:{'day:2026-01-02':1}}};
+  await friends.savePersonalTracker(1,structuredClone(tracker));
+  await friends.savePersonalTracker(2,{goals:[],checks:{}});
+  const today = '2026-02-01';
+  const [item] = (await friends.memberProfile(1,'',today)).body.completed;
+  const data = {key:item.key,today};
+  assert.equal((await friends.update(2,'delete-completion',data)).status,409);
+  const {undo,shares} = (await friends.update(1,'delete-completion',data)).body;
+  assert.deepEqual(shares.removed,['run']);
+  await friends.savePersonalTracker(1,structuredClone(tracker));
+  const read = async () => JSON.parse((await db.prepare('SELECT tracker FROM accounts WHERE id=1').get()).tracker);
+  assert.deepEqual(await read(),{goals:[],checks:{}});
+  await friends.update(1,'restore-resolution',{undo});
+  assert.deepEqual(await read(),tracker);
+});

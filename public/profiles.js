@@ -65,7 +65,7 @@ export function profilePicture(hasAvatar) {
   }
 }
 
-export function setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves }) {
+export function setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves, syncCompletion }) {
   const viewer = get('picture-viewer');
   function expandPhoto(image) {
     const large = viewer.querySelector('img');
@@ -144,15 +144,18 @@ export function setupProfiles({ get, api, chooseUsername, accountHeader, element
         content.inert = true;
         try {
           const result = await api('friends/' + action, data, headers);
+          if (action === 'delete-completion') syncCompletion(headers, result);
           if (action === 'request' && version === revision) {
             notify(result.accepted ? 'You’re now friends with @' + username + '.' : 'Friend request sent to @' + username + '.');
           }
           if (version !== revision) return;
-          if (action === 'hide-completion') {
-            notify('Removed from profile.', async () => {
-              await api('friends/restore-completion', { key:data.key }, headers);
+          if (action === 'delete-completion') {
+            notify('Resolution deleted.', result.undo && (async () => {
+              await pendingSaves();
+              const restored = await api('friends/restore-resolution', { undo:result.undo }, headers);
+              syncCompletion(headers, restored);
               if (!get('member-page').hidden && location.hash === profileHash) await load(handle);
-            });
+            }));
           } else if (action === 'avatar') notify(data.avatar ? 'Picture saved.' : 'Picture removed.');
           await load(handle);
         } catch (error) {
@@ -332,11 +335,11 @@ export function setupProfiles({ get, api, chooseUsername, accountHeader, element
           row.append(icon(goal.category), title);
           if (goal.category) row.append(element('small', '', goal.category));
           const remove = button('Delete', async () => {
-            if (await ask('“' + goal.title + '” will disappear from your profile. Your check-ins will stay in Progress.', 'Delete from profile'))
-              return save('hide-completion', { key: goal.key, today: params.get('today') });
+            if (await ask('“' + goal.title + '” and its check-ins will be removed from your profile, Progress and any synced Resolve calendar. Shared challenges will end for you. Other participants keep their progress.', 'Delete resolution'))
+              return save('delete-completion', { key: goal.key, today: params.get('today') });
           }, 'delete-completion');
-          remove.setAttribute('aria-label', 'Delete ' + goal.title + ' from profile');
-          remove.title = 'Delete from profile';
+          remove.setAttribute('aria-label', 'Delete ' + goal.title + ' and its check-ins');
+          remove.title = 'Delete resolution';
           remove.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span>Delete</span>';
           row.append(remove);
           archive.append(row);

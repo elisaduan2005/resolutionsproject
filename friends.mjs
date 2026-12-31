@@ -1170,6 +1170,20 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       await db.prepare('DELETE FROM hidden_completions WHERE account=? AND item=?').run(account, data.key);
       return ok({});
     }
+    if (action === 'delete-completion') {
+      const profile = await memberProfile(account, '', data.today);
+      if (!profile.body.completed?.some(item => item.key === data.key)) {
+        return error(409, 'This completed resolution is no longer available.');
+      }
+      const [owner, goal] = JSON.parse(data.key);
+      if (owner !== account || (await sharesForGoal.all(account, goal)).some(row => row.accepted)) {
+        const result = await leaveResolution(account, {owner, goal, keep:false});
+        return result.status === 200 ? ok({shares:result.body}) : result;
+      }
+      const result = await deletePersonalResolution(account, goal);
+      if (result.status !== 200) return result;
+      return ok({undo:result.body.undo, shares:(await weeklyShares(account)).body});
+    }
     if (action === 'hide-completion') {
       const result = await memberProfile(account, '', data.today);
       if (!result.body.completed?.some(goal => goal.key === data.key)) return error(400, 'Completion unavailable.');

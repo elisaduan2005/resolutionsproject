@@ -2115,3 +2115,15 @@ button,input,textarea,select{font-family:inherit}
  #request-preview{max-height:calc(100dvh - 124px)}
  #resolution-menu{max-height:48dvh}
 }
+
+#welcome .extension-preview,.site-footer [data-extension]{border:0;background:none;color:var(--accent-hover);padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+#welcome .extension-preview{font-size:14px;margin-top:6px}
+.site-footer [data-extension]{margin-right:14px}
+#extension-info{padding:0;background:var(--page);color:var(--ink);width:min(430px,92vw)}
+.extension-scene{background:linear-gradient(transparent,#18152e55),url(/alpine.jpg) center/cover;position:relative;display:grid;place-items:center;height:160px;color:white;font:700 36px Georgia,serif;letter-spacing:-.05em}
+.extension-scene button{position:absolute;right:12px;top:12px;border:0;border-radius:50%;background:var(--page);color:var(--ink);width:34px;height:34px;font-size:23px}
+.extension-copy{padding:24px}
+.extension-copy small{font-weight:700;color:var(--accent-hover)}
+.extension-copy h2{font:400 29px/1.1 Georgia,serif;letter-spacing:-.04em;margin:12px 0}
+.extension-copy p{font-size:15px;line-height:1.5;margin-bottom:14px}
+.extension-copy a{width:100%;text-decoration:none}

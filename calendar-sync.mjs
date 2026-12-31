@@ -240,6 +240,9 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
       const synced = verified.filter(event => !event.recurringEventId && event.status !== 'cancelled' &&
         event.extendedProperties?.private?.resolveSync === '1' && expected.has(event.extendedProperties.private.resolveKey));
       if (new Set(synced.map(event => event.extendedProperties.private.resolveKey)).size !== expected.size ||
+          verified.some(event => !event.recurringEventId && event.status !== 'cancelled' &&
+            event.extendedProperties?.private?.resolveSync === '1' &&
+            !expected.has(event.extendedProperties.private.resolveKey)) ||
           verified.some(event => event.status === 'cancelled' && restored.has(event.id))) {
         throw new Error('Calendar verification failed');
       }

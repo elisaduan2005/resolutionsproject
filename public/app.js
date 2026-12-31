@@ -10,7 +10,7 @@ import { medals as medalCatalog } from './medals.js';
 const designPreview = location.search === '?preview=editorial';
 const sampleApi = designPreview || location.search === '?tour=1' ? tourData(new Date(), designPreview) : null;
 const get = id => document.getElementById(id);
-const showMember = setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue });
+const showMember = setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue, syncCompletion });
 if (designPreview) {
   document.querySelector('.top .brand').href = '?preview=editorial';
   const banner = element('div','preview-note','Design preview · Sample data');
@@ -872,6 +872,19 @@ function renderResolutionInvitations() {
   }));
 }
 
+function syncCompletion(headers, result) {
+  if (headers['X-Resolve-Account'] !== accountHeader()['X-Resolve-Account']) return;
+  if (result.shares) {
+    weeklyShareRequest = undefined;
+    applyWeeklyShares(result.shares);
+  } else if (result.goal && !tracker.goals.some(item => item.id === result.goal.id)) {
+    tracker.goals.splice(result.index, 0, result.goal);
+    if (result.checks) tracker.checks[result.goal.id] = result.checks;
+    void refreshWeeklyShares(true);
+  }
+  render();
+}
+
 function applyWeeklyShares(result) {
   weeklyShares = result;
   weeklySharesReady = true;
@@ -1418,8 +1431,8 @@ get('delete').onclick = async () => {
     ? 'Pending invitations will be canceled and participants will keep personal copies.'
     : 'You’ll stop sharing progress with this group. You can choose whether to keep a personal copy next.';
   const deletePrompt = weeklyShares.outgoing.some(share => share.goal === id)
-    ? 'This will remove the resolution and its check-ins and cancel pending invitations.'
-    : 'This will remove the resolution and all its check-ins.';
+    ? 'This removes the resolution from Progress and any synced Resolve calendar and cancels pending invitations.'
+    : 'This removes the resolution and its check-ins from Progress and any synced Resolve calendar.';
   if (!await ask(shared ? leavePrompt : deletePrompt, shared ? 'Leave challenge' : 'Delete resolution')) return;
   const keep = shared ? await chooseResolutionCopy() : undefined;
   if (shared && keep === undefined) return;
@@ -2783,3 +2796,9 @@ document.addEventListener('visibilitychange', async () => {
     render();
   } catch { /* Keep local progress when offline. */ }
 });
+
+const extensionInfo = get('extension-info');
+for (const trigger of document.querySelectorAll('[data-extension]')) {
+  trigger.onclick = () => extensionInfo.showModal();
+}
+extensionInfo.querySelector('button').onclick = () => extensionInfo.close();

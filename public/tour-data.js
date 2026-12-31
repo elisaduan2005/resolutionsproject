@@ -65,6 +65,11 @@ export function tourData(today, editorial = false) {
       }
       if (route === 'tracker') responses.session.tracker = structuredClone(data);
       const tracker = responses.session.tracker;
+      if (route === 'friends/restore-resolution' && hidden.has(data.undo)) {
+        completed.push(hidden.get(data.undo));
+        hidden.delete(data.undo);
+        return {};
+      }
       if (route === 'friends/restore-resolution') {
         const entry = removed.get(data.undo);
         tracker.goals.splice(entry.index, 0, entry.goal);
@@ -83,13 +88,10 @@ export function tourData(today, editorial = false) {
         tracker.goals[index < 0 ? tracker.goals.length : index] = data.goal;
         return structuredClone({tracker, shares:responses['friends/weekly-shares']});
       }
-      if (route === 'friends/hide-completion') {
+      if (route === 'friends/delete-completion') {
         const index = completed.findIndex(item => item.key === data.key);
         if (index >= 0) hidden.set(data.key, completed.splice(index, 1)[0]);
-      }
-      if (route === 'friends/restore-completion' && hidden.has(data.key)) {
-        completed.push(hidden.get(data.key));
-        hidden.delete(data.key);
+        return {undo:data.key};
       }
       if (route === 'friends/member') {
         const handle = new URLSearchParams(query).get('username') || username;

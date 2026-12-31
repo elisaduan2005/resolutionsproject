@@ -59,6 +59,11 @@ test('manual sync restores a cancelled instance only for a managed series and ve
       selections.push([options.method, JSON.parse(options.body)]);
       return Response.json({ selected:true });
     }
+    if (options.method === 'DELETE') {
+      writes.push(['DELETE',url]);
+      items.splice(items.findIndex(item => url.endsWith('/'+item.id)),1);
+      return new Response(null,{status:204});
+    }
     writes.push([options.method,url,JSON.parse(options.body)]);
     items[1].status = 'confirmed';
     return Response.json(items[1]);
@@ -95,4 +100,12 @@ test('manual sync restores a cancelled instance only for a managed series and ve
   assert.match(writes[0][1],/events\/cancelled-day$/);
   assert.equal(writes[0][2].start.date,goal.start);
   assert.equal(writes[0][2].status,'confirmed');
+  await db.prepare('UPDATE accounts SET tracker=? WHERE id=1').run(JSON.stringify({goals:[],checks:{}}));
+  sync.kick();
+  for (let i=0; i<60 && (await sync.status(1)).pending; i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal((await sync.status(1)).pending,false);
+  assert.equal(writes.length,2);
+  assert.equal(writes[1][0],'DELETE');
+  assert.match(writes[1][1],/events\/series$/);
+  assert.ok(items.some(item => item.id === 'unrelated'));
 });

@@ -26,6 +26,7 @@
         <button id="welcome-register" disabled>Create account</button>
         <a href="/?tour=1">Take a quick tour <span aria-hidden="true">→</span></a>
       </div>
+      <button class="extension-preview" type="button" data-extension aria-haspopup="dialog">Preview the Chrome extension ↗</button>
     </div>
     <section class="welcome-example" aria-label="Try a sample check-in">
       <div id="welcome-flower" aria-hidden="true">
@@ -542,7 +543,20 @@
     <p id="challenge-chat-status" role="status"></p>
   </form>
 </dialog>
-<footer class="site-footer"><button type="button" class="back-link" data-feedback hidden>Give feedback</button>© 2026 Elisa Duan. All rights reserved.</footer>
+<dialog id="extension-info" aria-labelledby="extension-title">
+  <div class="extension-scene">
+    <button type="button" aria-label="Close">×</button>
+    <span>Resolve</span>
+  </div>
+  <div class="extension-copy">
+    <small>Chrome extension · Coming soon</small>
+    <h2 id="extension-title">Your goals in every new tab</h2>
+    <p>Check off today’s goals, cheer on friends and see your progress against a new backdrop every hour.</p>
+    <p>Try the dashboard in your browser today. The extension will open it automatically in each new Chrome tab.</p>
+    <a href="/start" target="_blank" rel="noopener" class="button primary">Try the dashboard ↗</a>
+  </div>
+</dialog>
+<footer class="site-footer"><button type="button" data-extension aria-haspopup="dialog" class="back-link">Chrome extension</button><button type="button" class="back-link" data-feedback hidden>Give feedback</button>© 2026 Elisa Duan. All rights reserved.</footer>
 <dialog id="tour" aria-labelledby="tour-title" aria-describedby="tour-copy">
   <div id="tour-highlight" aria-hidden="true"></div>
   <div id="tour-pointer" aria-hidden="true"></div>
