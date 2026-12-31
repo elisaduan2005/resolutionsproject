@@ -94,7 +94,8 @@ for (const [file, type] of Object.entries({
   'city.jpg':'image/jpeg', 'forest.jpg':'image/jpeg', 'flowers.jpg':'image/jpeg',
   'beach.jpg':'image/jpeg', 'paris.jpg':'image/jpeg',
 })) assets.set('/' + file, [file, type]);
-const extensionId = process.env.RESOLVE_EXTENSION_ID;
+// Public Chrome Web Store ID. A local unpacked build can override it for testing.
+const extensionId = process.env.RESOLVE_EXTENSION_ID ?? 'flindgjejejdnjmdcjloffdnpjemgkno';
 assets.set('/exceljs.js', ['../node_modules/exceljs/dist/exceljs.min.js', 'text/javascript']);
 assets.set('/workbook.js', ['workbook.js', 'text/javascript']);
 assets.set('/report.css', ['report.css', 'text/css']);
