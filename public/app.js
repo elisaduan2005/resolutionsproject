@@ -152,9 +152,11 @@ function acceptedGoals() {
   return new Set(weeklyShares.outgoing.filter(share => share.accepted).map(share => share.goal));
 }
 
+let hiddenPersonal = new Map();
 function personalResolutions() {
   const shared = acceptedGoals();
-  return tracker.goals.filter(goal => goal && !shared.has(goal.id));
+  return tracker.goals.filter(goal => goal && !shared.has(goal.id) &&
+    (!hiddenPersonal.has(goal.id) || hiddenPersonal.get(goal.id) !== endDate(goal)));
 }
 
 const historyLabels = {
@@ -887,6 +889,8 @@ function syncCompletion(headers, result) {
 
 function applyWeeklyShares(result) {
   weeklyShares = result;
+  if (result.hiddenPersonal) hiddenPersonal = new Map(result.hiddenPersonal);
+  if (!resolutionMenu.hidden) closeFilter();
   weeklySharesReady = true;
   for (const id of result.removed || []) removeGoalFromTracker(id);
   const current = new Map(tracker.goals.map(goal => [goal?.id, goal]));
@@ -1804,6 +1808,7 @@ function applySession(session) {
   profilePicture(session.hasAvatar);
   document.body.classList.toggle('welcoming', !email);
   get('welcome').hidden = Boolean(email);
+  hiddenPersonal = new Map(session.hiddenPersonal || []);
   tracker = session.tracker || { goals: [], checks: {} };
   weeklyShares = emptyWeeklyShares;
   weeklySharesReady = false;
@@ -2802,3 +2807,15 @@ for (const trigger of document.querySelectorAll('[data-extension]')) {
   trigger.onclick = () => extensionInfo.showModal();
 }
 extensionInfo.querySelector('button').onclick = () => extensionInfo.close();
+
+get('copy-start').onclick = async event => {
+  const button = event.currentTarget;
+  const url = extensionInfo.querySelector('a').href;
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = 'Copied!';
+    setTimeout(() => { button.textContent = 'Copy dashboard URL'; }, 2000);
+  } catch {
+    window.prompt('Copy this dashboard URL', url);
+  }
+};

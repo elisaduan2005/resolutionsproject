@@ -73,7 +73,7 @@ function isScheduledDate(event, day) {
   return Number.isInteger(index) && index >= 0 && index < Number(rule[2]);
 }
 
-export async function createCalendarSync(db, { exchangeGoogleToken, openCalendarToken, sealCalendarToken, enabled }) {
+export async function createCalendarSync(db, { hiddenPersonal, exchangeGoogleToken, openCalendarToken, sealCalendarToken, enabled }) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS calendar_exports (
       account INTEGER PRIMARY KEY REFERENCES accounts(id),
@@ -97,6 +97,22 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
     if (!columns.some(column => column.name === field.split(' ')[0])) {
       await db.exec('ALTER TABLE calendar_exports ADD COLUMN ' + field);
     }
+  }
+  if (hiddenPersonal) {
+    // Reconcile already-connected accounts once, and handle older open clients.
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS calendar_hidden_reconciled(account INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE);
+      UPDATE calendar_exports SET revision=revision+1
+        WHERE enabled=1 AND account IN (SELECT account FROM hidden_completions)
+        AND account NOT IN (SELECT account FROM calendar_hidden_reconciled);
+      INSERT OR IGNORE INTO calendar_hidden_reconciled SELECT account FROM hidden_completions;
+      CREATE TRIGGER IF NOT EXISTS calendar_hide_completed AFTER INSERT ON hidden_completions BEGIN
+        UPDATE calendar_exports SET revision=revision+1 WHERE enabled=1 AND account=NEW.account;
+      END;
+      CREATE TRIGGER IF NOT EXISTS calendar_unhide_completed AFTER DELETE ON hidden_completions BEGIN
+        UPDATE calendar_exports SET revision=revision+1 WHERE enabled=1 AND account=OLD.account;
+      END;
+    `);
   }
   const get = db.prepare('SELECT * FROM calendar_exports WHERE account = ?');
   let sweeping = false;
@@ -193,7 +209,12 @@ export async function createCalendarSync(db, { exchangeGoogleToken, openCalendar
         return events;
       }
       const remote = await listEvents();
-      const desired = scheduleEvents(JSON.parse(job.tracker));
+      const tracker = JSON.parse(job.tracker);
+      if (hiddenPersonal) {
+        const hidden = new Map(await hiddenPersonal(job.account));
+        tracker.goals = tracker.goals.filter(goal => !hidden.has(goal?.id) || hidden.get(goal.id) !== endDate(goal));
+      }
+      const desired = scheduleEvents(tracker);
       const expected = new Set(desired.keys());
       const parents = new Map();
       for (const event of remote) {

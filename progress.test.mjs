@@ -109,3 +109,37 @@ test('manual sync restores a cancelled instance only for a managed series and ve
   assert.match(writes[1][1],/events\/series$/);
   assert.ok(items.some(item => item.id === 'unrelated'));
 });
+
+test('previously hidden completed goals are removed from existing synced calendars', async t => {
+  const {openDatabase} = await import('./database.mjs');
+  const {createCalendarSync} = await import('./calendar-sync.mjs');
+  const {createFriends} = await import('./friends.mjs');
+  const db = openDatabase(':memory:');
+  await db.exec('CREATE TABLE accounts(id INTEGER PRIMARY KEY, tracker TEXT)');
+  const tracker = {goals:[{...goal,repeat:'daily'}],checks:{}};
+  await db.prepare('INSERT INTO accounts VALUES(1,?)').run(JSON.stringify(tracker));
+  const friends = await createFriends(db);
+  const options = {openCalendarToken:x=>x,sealCalendarToken:x=>x,
+    exchangeGoogleToken:async()=>Response.json({access_token:'test'})};
+  const old = await createCalendarSync(db,{...options,enabled:false});
+  await old.configure(1,'subject','mock');
+  await old.toggle(1,true,false);
+  await db.exec("UPDATE calendar_exports SET calendar_id='calendar',synced_revision=revision");
+  await db.prepare('INSERT INTO hidden_completions VALUES(1,?)').run(JSON.stringify([1,goal.id,'2026-01-04']));
+  const items = [{...scheduleEvents(tracker).values().next().value,id:'old-series'}];
+  const deleted = [];
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if (options.method === 'GET') return Response.json({items});
+    if (options.method === 'DELETE') {
+      deleted.push(url);
+      items.pop();
+      return new Response(null,{status:204});
+    }
+    return Response.json({selected:true});
+  });
+  const sync = await createCalendarSync(db,{...options,enabled:true,hiddenPersonal:friends.hiddenPersonal});
+  for (let i=0; i<60 && (await sync.status(1)).pending; i++) await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(deleted.length,1);
+  assert.match(deleted[0],/events\/old-series$/);
+  assert.equal((await sync.status(1)).pending,false);
+});

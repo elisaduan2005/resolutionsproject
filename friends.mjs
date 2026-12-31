@@ -762,6 +762,13 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     return ok({ newlyCelebrated });
   }
 
+  // Earlier profile deletes stored [owner, goal id, end date] without removing history.
+  async function hiddenPersonal(account) {
+    const items = await db.prepare('SELECT item FROM hidden_completions WHERE account=?').all(account);
+    return items.map(row => JSON.parse(row.item)).filter(([owner]) => owner === account)
+      .map(([,id,end]) => [id,end]);
+  }
+
   async function weeklyShares(account) {
     const { received, pending } = await resolutionInvites(account);
     const changes = await personalChanges.all(account);
@@ -772,7 +779,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
       if (share.accepted) share.checks = await challengeChecks(account, share.recipient, share.goal);
     }
     return ok({
-      outgoing, received, pending,
+      outgoing, received, pending, hiddenPersonal:await hiddenPersonal(account),
       retained: tracker ? tracker.goals.filter(goal => retained.has(goal?.id)) : [],
       retainedChecks: tracker ? Object.fromEntries([...retained].filter(id => tracker.checks[id]).map(id => [id, tracker.checks[id]])) : {},
       removed: changes.filter(row => row.removed).map(row => row.goal),
@@ -1349,6 +1356,6 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     messagePhoto: (...args) => db.transaction(() => messagePhoto(...args), 'read'),
     messages: (...args) => db.transaction(() => messages(...args), 'read'),
     unread: (...args) => db.transaction(() => unread(...args), 'read'),
-    savePersonalTracker,
+    hiddenPersonal, savePersonalTracker,
   };
 }

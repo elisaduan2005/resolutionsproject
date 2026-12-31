@@ -28,6 +28,9 @@ test('profiles count accepted friends in both directions and share friends and m
   assert.equal((await view(2)).completed.length, 1);
   await friends.update(2, 'hide-completion', {key, today:'2026-12-14'});
   assert.deepEqual((await view(2)).completed, []);
+  assert.deepEqual(await friends.hiddenPersonal(2), [['ended','2026-11-30']]);
+  assert.deepEqual((await friends.weeklyShares(2)).body.hiddenPersonal, [['ended','2026-11-30']]);
+  assert.deepEqual(await friends.hiddenPersonal(1), []);
   await friends.update(1, 'restore-completion', {key});
   assert.deepEqual((await view(2)).completed, []);
   await friends.update(2, 'restore-completion', {key});

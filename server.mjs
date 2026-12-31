@@ -100,6 +100,7 @@ const themes = new Set(['white', 'pink', 'lavender', 'mint', 'blue', 'peach']);
 const feedbackLimit = createRateLimiter(15 * 60_000);
 const ownsInbox = async id => Boolean(await db.prepare('SELECT 1 FROM feedback_owner WHERE account=?').get(id));
 const accountSession = async account => ({
+  hiddenPersonal: await friends.hiddenPersonal(account.id),
   feedbackOwner: await ownsInbox(account.id),
   username: (await db.prepare('SELECT username FROM friend_profiles WHERE account=?').get(account.id))?.username || '',
   hasAvatar: Boolean((await db.prepare('SELECT avatar IS NOT NULL AS present FROM memberships WHERE account=?').get(account.id))?.present),
@@ -143,7 +144,7 @@ function exchangeGoogleToken(parameters) {
   });
 }
 
-const calendarSync = await createCalendarSync(db, { exchangeGoogleToken, openCalendarToken, sealCalendarToken, enabled: googleEnabled });
+const calendarSync = await createCalendarSync(db, { hiddenPersonal:friends.hiddenPersonal, exchangeGoogleToken, openCalendarToken, sealCalendarToken, enabled: googleEnabled });
 const activeAccount = async token => (await db.prepare('SELECT account FROM sessions WHERE token = ? AND expires > ?').get(token, Date.now()))?.account;
 const matchesAccount = (req, account) => account && encodeURIComponent(account.email) === req.headers['x-resolve-account'];
 
