@@ -119,3 +119,9 @@ Resolve uses a local SQLite file by default. Set both Turso credentials to use t
 4. After the environment variables and updated app are deployed, sign in, confirm the expected data is present, then verify a new check-in survives another deploy.
 
 [Turso SQLite import docs](https://docs.turso.tech/cli/db/create#examples)
+
+## Resolve start page and Chrome new tab
+
+Use `/start` as a browser startup URL. The dashboard uses the current Resolve session. Wallpaper choices and custom photos stay in browser storage. Selecting a built-in background clears the saved custom photo.
+
+Run `node build-extension.mjs` with zip installed to build `dist/resolve.zip`. The production package only requests access to resolutionsproject.onrender.com. The server permits browser-extension writes only for the two check-in actions and kudos from the configured Chrome ID. After creating a draft in the Chrome Web Store, set `RESOLVE_EXTENSION_ID` on Render to the draft's 32-letter ID, deploy, and smoke-test the registered build with a signed-in test account before submission. An unpacked development install has its own ID. Never use that ID in production. Submit the listing with screenshots, privacy disclosures and the host permission explanation. Sign-in, check-ins, shared challenges, avatars and leaderboard use Resolve's existing APIs.

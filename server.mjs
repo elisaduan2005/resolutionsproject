@@ -80,8 +80,17 @@ const notificationEmail = await createNotificationEmail(db, {
   from: process.env.RESOLVE_EMAIL_FROM,
   appUrl: process.env.RESOLVE_PUBLIC_URL,
 });
-const friendActions = new Set(['follow', 'restore-completion', 'restore-resolution', 'hide-completion', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'challenge-check', 'challenge-medals', 'ack-medals']);
+const friendActions = new Set(['follow', 'restore-completion', 'restore-resolution', 'hide-completion', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'daily-check', 'challenge-check', 'challenge-medals', 'ack-medals']);
 const assets = new Map([['/flowers.js', ['flowers.js', 'text/javascript']], ['/ui.js', ['ui.js', 'text/javascript']], ['/flower.svg', ['flower.svg', 'image/svg+xml']], ['/flower-unread.svg', ['flower-unread.svg', 'image/svg+xml']], ['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
+assets.set('/start', ['start.html', 'text/html']);
+for (const [file, type] of Object.entries({
+  'dm.woff2': 'font/woff2', 'DM-Sans-LICENSE.txt':'text/plain',
+  'start.css': 'text/css', 'start.js': 'text/javascript',
+  'alpine.jpg': 'image/jpeg', 'coast.jpg': 'image/jpeg', 'lake.jpg': 'image/jpeg',
+  'city.jpg':'image/jpeg', 'forest.jpg':'image/jpeg', 'flowers.jpg':'image/jpeg',
+  'beach.jpg':'image/jpeg', 'paris.jpg':'image/jpeg',
+})) assets.set('/' + file, [file, type]);
+const extensionId = process.env.RESOLVE_EXTENSION_ID;
 assets.set('/exceljs.js', ['../node_modules/exceljs/dist/exceljs.min.js', 'text/javascript']);
 assets.set('/workbook.js', ['workbook.js', 'text/javascript']);
 assets.set('/report.css', ['report.css', 'text/css']);
@@ -444,7 +453,11 @@ createServer(async (req, res) => {
   const path = req.url.split('?')[0];
   const asset = assets.get(path);
   if (req.method === 'GET' && asset) {
-    res.writeHead(200, { ...securityHeaders, 'Content-Type': asset[1].startsWith('image/') ? asset[1] : asset[1] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+    const headers = path === '/start' ? {
+      ...securityHeaders,
+      'Content-Security-Policy': securityHeaders['Content-Security-Policy'].replace('font-src ', "font-src 'self' "),
+    } : securityHeaders;
+    res.writeHead(200, { ...headers, 'Content-Type': /^(image|font)\//.test(asset[1]) ? asset[1] : asset[1] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
     return res.end(readFileSync(new URL('./public/' + asset[0], import.meta.url)));
   }
   try {
@@ -573,7 +586,9 @@ createServer(async (req, res) => {
         !['/api/feedback', '/api/register', '/api/login', '/api/logout', '/api/account/delete', '/api/profile', '/api/tracker', '/api/theme', '/api/flower', '/api/calendar/disconnect', '/api/calendar/sync'].includes(path))) {
       return json(res, 404, { error: 'Page not found.' });
     }
-    if (!sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Resolve to make this change.' });
+    const extensionCheck = ['daily-check','challenge-check','kudos'].includes(friendAction) &&
+      /^[a-p]{32}$/.test(extensionId) && req.headers.origin === 'chrome-extension://' + extensionId;
+    if (!extensionCheck && !sameOriginRequest(req, secure)) return json(res, 403, { error: 'Open Resolve to make this change.' });
     if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
       return json(res, 415, { error: 'Expected a JSON request.' });
     }
@@ -602,7 +617,7 @@ createServer(async (req, res) => {
         }
         return friends.update(account.id, friendAction, data);
       });
-      if (['new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'restore-resolution', 'remove'].includes(friendAction) && status === 200) calendarSync.kick();
+      if (['daily-check', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'restore-resolution', 'remove'].includes(friendAction) && status === 200) calendarSync.kick();
       if (friendAction === 'request' && status === 200) void notificationEmail.kick();
       return json(res, status, body);
     }

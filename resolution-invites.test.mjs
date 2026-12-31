@@ -139,3 +139,19 @@ test('challenge chats start on first send and include only the reviewed particip
   await friends.update(3,'clear-messages',{friend:id});
   assert.equal(await friends.messagePhoto(3,image.id,true),undefined);
 });
+
+test('startup check-ins preserve other goals and reject outdated selections', async () => {
+  const db = openDatabase(':memory:');
+  await db.exec('CREATE TABLE accounts(id INTEGER PRIMARY KEY, tracker TEXT); INSERT INTO accounts(id) VALUES (1)');
+  const friends = await createFriends(db);
+  const goals = ['walk','stretch'].map(id => ({ id, title:id, start:'2026-12-14', duration:'week', repeat:'daily' }));
+  const checks = { stretch:{ 'day:2026-12-14':1 } };
+  await friends.savePersonalTracker(1,{ goals, checks });
+  const check = (checked,day='2026-12-14') => friends.update(1,'daily-check',{goal:'walk',day,checked});
+  assert.equal((await check(true)).status,200);
+  assert.equal((await check(true,'2027-01-01')).status,409);
+  const read = async () => JSON.parse((await db.prepare('SELECT tracker FROM accounts WHERE id=1').get()).tracker);
+  assert.deepEqual((await read()).checks,{ ...checks, walk:{'day:2026-12-14':1} });
+  assert.equal((await check(false)).status,200);
+  assert.deepEqual((await read()).checks,{ ...checks, walk:{} });
+});

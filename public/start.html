@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="pink">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resolve · Today</title>
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="start.css">
+<script type="module" src="start.js"></script>
+<body class="editorial">
+<canvas id="wall" hidden></canvas>
+<header><a class="brand" href="/">Resolve</a>
+<button id="choose"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><circle cx="8" cy="9" r="2"/><path d="M3 18l5-5 3 3 5-6 6 7"/></svg>Background</button><button id="toggle" aria-controls="panel" aria-expanded="true" title="Hide sidebar" aria-label="Hide sidebar"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="M15 3v18"/></svg></button></header>
+<section class="clock"><time></time><div id="date"></div></section>
+<aside id="panel">
+<div class="row"><div><h1>Daily check-in</h1><p id="summary" aria-live="polite">Loading today’s goals…</p></div>
+<svg id="flower" aria-hidden="true" viewBox="38 8 84 84"><g class="flower-petals"></g></svg></div>
+<progress hidden aria-label="Daily progress"></progress>
+<div id="tasks"></div>
+<section id="ranking" hidden>
+<div class="row"><h2><svg viewBox="0 0 24 24"><path d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 7 5 7m11-7h4q0 7-5 7M12 15v6m-5 0h10"/></svg>Leaderboard</h2>Today</div>
+<ol></ol><div id="received"></div></section>
+<p role="alert"></p>
+<a id="open" class="button primary" href="/">Open Resolve ↗</a>
+</aside>
+<dialog id="applause" aria-labelledby="friendTitle"><div class="row"><h2 id="friendTitle"></h2><button id="dismiss" aria-label="Close">×</button></div><div id="completed"></div><p role="status"></p></dialog>
+<dialog id="background" aria-labelledby="bgtitle">
+<div class="row"><h2 id="bgtitle">Background</h2><button id="close" aria-label="Close">×</button></div>
+<div id="choices"></div>
+<button id="upload" class="button outline">Choose your own photo</button>
+<input hidden type="file" accept="image/jpeg,image/png,image/webp">
+<p id="note" role="status">Saved only in this browser.</p>
+</dialog>
+</body></html>

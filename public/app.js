@@ -2762,3 +2762,24 @@ api('session').then(session => {
     get('session-loading').querySelector('span').textContent = 'Couldn’t open Resolve. Check your connection.';
     get('session-loading').querySelector('a').hidden = false;
   });
+
+// Bring in check-ins made on the start page before the next full tracker save.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !email || sampleApi) return;
+  const owner = email;
+  const queue = saveQueue;
+  await queue;
+  const before = JSON.stringify(tracker);
+  try {
+    const session = await api('session');
+    if (owner !== email || owner !== session.email || queue !== saveQueue ||
+        JSON.stringify(tracker) !== before || !session.tracker) return;
+    if (JSON.stringify(session.tracker.checks) === JSON.stringify(tracker.checks)) return;
+    for (const goal of tracker.goals) {
+      if (!session.tracker.goals.some(item => item?.id === goal?.id)) continue;
+      if (session.tracker.checks[goal.id]) tracker.checks[goal.id] = session.tracker.checks[goal.id];
+      else delete tracker.checks[goal.id];
+    }
+    render();
+  } catch { /* Keep local progress when offline. */ }
+});

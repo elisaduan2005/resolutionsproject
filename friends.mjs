@@ -1,7 +1,7 @@
 import { checkInMedals, medals as medalCatalog } from './public/medals.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { containsSlur } from './message-moderation.mjs';
-import { addDays, checkInCount, dateKey, endDate, parseDate, resolutionStatus, trackerStats, weekFor } from './public/schedule.js';
+import { addDays, setCheckInCount, checkInCount, dateKey, endDate, parseDate, resolutionStatus, trackerStats, weekFor } from './public/schedule.js';
 
 const username = value => typeof value === 'string' ? value.trim().toLowerCase().replace(/^@/, '') : '';
 const validInvite = value => typeof value === 'string' && /^[a-f0-9]{48}$/.test(value);
@@ -1224,6 +1224,23 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     if (action === 'clear-messages') return clearMessages(account, data);
     if (action === 'ack-medals') return acknowledgeMedals(account, data);
     if (action === 'challenge-medals') return challengeMedals(account, data);
+    // Apply one check inside the existing write transaction, never a stale tab's full tracker.
+    if (action === 'daily-check') {
+      const { goal, day, checked } = data;
+      if (!resolutionDate(day) || typeof goal !== 'string' || typeof checked !== 'boolean') {
+        return error(400, 'Choose a resolution and date.');
+      }
+      const tracker = await trackerFor(account);
+      const item = tracker.goals.find(entry => entry?.id === goal);
+      if (!item || resolutionStatus(parseDate(day), item, tracker.checks[goal], day) === 'off') {
+        return error(409, 'This goal is no longer due. Refresh to update.');
+      }
+      setCheckInCount(tracker.checks[goal] ??= {}, day, dateKey(weekFor(parseDate(day))), Number(checked));
+      const payload = JSON.stringify(tracker);
+      if (payload.length > 250000) return error(413, 'This tracker is too large to save.');
+      await saveTracker.run(payload, account);
+      return ok({});
+    }
     if (action === 'challenge-check') return setChallengeCheck(account, data);
     if (action === 'kudos') return setKudos(account, data);
     if (action === 'messages') return sendMessage(account, data);
