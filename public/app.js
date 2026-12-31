@@ -10,7 +10,8 @@ import { medals as medalCatalog } from './medals.js';
 const designPreview = location.search === '?preview=editorial';
 const sampleApi = designPreview || location.search === '?tour=1' ? tourData(new Date(), designPreview) : null;
 const get = id => document.getElementById(id);
-const showMember = setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue, syncCompletion });
+const showMember = setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue, syncCompletion,
+  confirmRemoval: (...args) => friendsUI.confirmRemoval(...args) });
 if (designPreview) {
   document.querySelector('.top .brand').href = '?preview=editorial';
   const banner = element('div','preview-note','Design preview · Sample data');

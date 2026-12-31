@@ -1166,7 +1166,7 @@ export async function createFriends(db, { enqueueFriendRequestEmail } = {}) {
     const medals = canView
       ? (await db.prepare('SELECT medal FROM account_medals WHERE account=?').all(id)).map(row => row.medal)
       : [];
-    return ok({ ...memberInfo, own, canView, goals, completed, viewerName, medals,
+    return ok({ ...memberInfo, own, canView, friendId:connection?.accepted ? id : undefined, goals, completed, viewerName, medals,
       request, pending, friendCount: friends.length, friends: canView ? friends.map(row => row.username) : [] });
   }
 

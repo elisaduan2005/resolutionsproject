@@ -2128,3 +2128,5 @@ button,input,textarea,select{font-family:inherit}
 .extension-copy p{font-size:15px;line-height:1.5;margin-bottom:14px}
 .extension-copy a{width:100%;text-decoration:none}
 #copy-start{width:100%;margin-top:10px}
+#member-page .member-actions .profile-remove{background:var(--surface);color:var(--accent-hover);border:1px solid var(--line)}
+#member-page .member-actions .profile-remove:hover{background:var(--soft);border-color:var(--accent)}

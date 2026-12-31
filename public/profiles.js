@@ -65,7 +65,7 @@ export function profilePicture(hasAvatar) {
   }
 }
 
-export function setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves, syncCompletion }) {
+export function setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves, syncCompletion, confirmRemoval }) {
   const viewer = get('picture-viewer');
   function expandPhoto(image) {
     const large = viewer.querySelector('img');
@@ -237,6 +237,14 @@ export function setupProfiles({ get, api, chooseUsername, accountHeader, element
           trigger.onclick = event => { event.preventDefault(); choose(); };
         }
         photo.append(input, camera);
+      } else if (user.friendId) {
+        const remove = button('Remove friend', () => confirmRemoval(
+          { id:user.friendId, username }, remove, status, async message => {
+            notify(message);
+            if (version === revision) await load(handle);
+          }
+        ), 'button outline profile-remove');
+        actions.append(remove);
       } else if (!user.canView) {
         const label = user.request === 'received' ? 'Accept request' : user.request === 'sent' ? 'Request sent' : 'Send friend request';
         const add = button(label, async () => {

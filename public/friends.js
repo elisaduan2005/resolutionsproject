@@ -457,12 +457,12 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
   }
 
   get('friends-sign-in').onclick = openSignIn;
-  removeFriend.onclick = async () => {
-    const friend = selectedFriend;
+  async function confirmRemoval(friend, trigger, status, onRemoved) {
+    const initialEpoch = epoch;
     if (!friend || !await ask('@' + friend.username + ' will be removed from your friends.', 'Remove friend')) return;
     const keep = await chooseResolutionCopy(true);
-    if (keep === undefined) return;
-    void perform(removeFriend, panelStatus, async current => {
+    if (keep === undefined || initialEpoch !== epoch) return;
+    await perform(trigger, status, async current => {
       await beforeRemoveFriend();
       if (current !== epoch) return;
       await call('remove', { id: friend.id, keep });
@@ -472,10 +472,13 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
         draw();
       }
       await refresh();
-      if (current === epoch) onSharingChanged();
-      if (current === epoch) panelStatus.textContent = '@' + friend.username + ' was removed.';
+      if (current !== epoch) return;
+      onSharingChanged();
+      await onRemoved('@' + friend.username + ' was removed.');
     });
-  };
+  }
+  removeFriend.onclick = () => confirmRemoval(selectedFriend, removeFriend, panelStatus,
+    message => { panelStatus.textContent = message; });
   const nameHelp = get('friend-name-help');
   const nameHint = nameHelp.textContent;
   profileForm.elements.username.oninput = ({ target }) => {
@@ -599,5 +602,5 @@ export function createFriendsUI({ api, get, accountHeader, openSignIn, onSharing
     if (chatFriend && state) { draw(); if (chatFriend) void refresh(); }
   }
 
-  return { friends: () => state?.friends, refresh, show, openChat, openFriendPage, readInvite, promptInvite, hasInvite: () => Boolean(invite) };
+  return { confirmRemoval, friends: () => state?.friends, refresh, show, openChat, openFriendPage, readInvite, promptInvite, hasInvite: () => Boolean(invite) };
 }

@@ -63,6 +63,13 @@ test('profiles count accepted friends in both directions and share friends and m
   assert.deepEqual((await view(1,'mira')).goals.map(goal => goal.title), ['visible']);
   assert.deepEqual((await view(1,'mira')).completed, []);
   assert.equal((await view(1,'mira')).goals.length, 1);
+  assert.equal((await view(1)).friendId,undefined);
+  assert.equal((await view(3,'mira')).friendId,undefined);
+  const {friendId} = await view(1,'mira');
+  assert.equal(friendId,2);
+  assert.equal((await friends.update(1,'remove',{id:friendId, keep:true})).status,200);
+  assert.equal((await view(1,'mira')).friendId,undefined);
+  assert.equal((await view(2,'lily')).canView,false);
   assert.equal((await friends.update(2,'avatar',{avatar:'invalid'})).status,400);
 });
 
