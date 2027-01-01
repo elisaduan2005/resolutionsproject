@@ -10,7 +10,23 @@
 <body class="editorial">
 <canvas id="wall" hidden></canvas>
 <header><a class="brand" href="/">Resolve</a>
-<button id="choose"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><circle cx="8" cy="9" r="2"/><path d="M3 18l5-5 3 3 5-6 6 7"/></svg>Background</button><button id="toggle" aria-controls="panel" aria-expanded="true" title="Hide sidebar" aria-label="Hide sidebar"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="M15 3v18"/></svg></button></header>
+<button id="choose" aria-label="Background" title="Background"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><circle cx="8" cy="9" r="2"/><path d="M3 18l5-5 3 3 5-6 6 7"/></svg>Background</button><button id="toggle" aria-controls="panel" aria-expanded="true" title="Hide sidebar" aria-label="Hide sidebar"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="M15 3v18"/></svg></button>
+<nav class="google-links" aria-label="Google shortcuts">
+  <a href="https://mail.google.com/">Gmail</a>
+  <a href="https://images.google.com/">Images</a>
+  <button id="apps" popovertarget="google-apps" aria-label="Google apps" title="Google apps"><span></span></button>
+  <a id="google-account" href="https://myaccount.google.com/" aria-label="Google Account" title="Google Account"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><img hidden alt=""></a>
+</nav>
+</header>
+<nav id="google-apps" popover aria-label="Google apps">
+  <div class="app-group">
+    <div class="app-heading"><strong id="fav-title">Your favorites</strong>
+      <button id="edit-apps" aria-label="Edit favorites" title="Edit favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16l13-13 4 4-13 13-5 1zM14 6l4 4"/></svg></button>
+    </div>
+    <div id="favorites" class="app-grid"></div>
+  </div>
+  <div class="app-group" id="more-group"><strong>More apps</strong><div id="more-apps" class="app-grid"></div></div>
+</nav>
 <section class="clock"><time></time><div id="date"></div></section>
 <aside id="panel">
 <div class="row"><div><h1>Daily check-in</h1><p id="summary" aria-live="polite">Loading today’s goals…</p></div>

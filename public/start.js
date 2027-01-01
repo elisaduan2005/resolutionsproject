@@ -3,7 +3,77 @@ import { dateKey, resolutionStatus, weekFor } from './schedule.js';
 
 const $ = selector => document.querySelector(selector);
 const site = location.protocol === 'chrome-extension:' ? 'https://resolutionsproject.onrender.com' : location.origin;
-for (const link of document.links) link.href = site + '/';
+for (const link of document.querySelectorAll('.brand, #open')) link.href = site + '/';
+const shortcuts = [
+  ['Account','myaccount'], ['Maps','maps'], ['Play','play'],
+  ['YouTube','www.youtube.com'], ['Search','www','googleg'], ['Gmail','mail'],
+  ['Drive','drive'], ['Calendar','calendar'], ['Translate','translate'],
+  ['Docs','docs'], ['Sheets','sheets'], ['Meet','meet'], ['Photos','photos']
+];
+let favorites = shortcuts.slice(0,9).map(([name]) => name);
+try {
+  const saved = JSON.parse(localStorage.getItem('resolveFavorites'));
+  if (Array.isArray(saved) && saved.length && saved.every(name => shortcuts.some(([label]) => label === name))) favorites = [...new Set(saved)];
+} catch {}
+let editingApps = false;
+const editApps = $('#edit-apps');
+const pencil = editApps.firstElementChild;
+function renderApps() {
+  $('#favorites').replaceChildren();
+  $('#more-apps').replaceChildren();
+  $('#fav-title').textContent = editingApps ? 'Choose favorites' : 'Your favorites';
+  editApps.replaceChildren(editingApps ? 'Done' : pencil);
+  editApps.title = editingApps ? 'Done' : 'Edit favorites';
+  editApps.setAttribute('aria-label',editApps.title);
+  for (const [label, host, icon] of shortcuts) {
+    const item = document.createElement(editingApps ? 'button' : 'a');
+    const favorite = favorites.includes(label);
+    if (editingApps) {
+      item.setAttribute('aria-pressed', String(favorite));
+      item.onclick = () => {
+        if (favorites.includes(label)) {
+          if (favorites.length === 1) return;
+          favorites = favorites.filter(name => name !== label);
+        } else favorites.push(label);
+        item.setAttribute('aria-pressed', String(favorites.includes(label)));
+        try { localStorage.setItem('resolveFavorites', JSON.stringify(favorites)); } catch {}
+      };
+    } else item.href = 'https://' + (host.includes('.') ? host : host + '.google.com') + '/';
+    if (label === 'Account') {
+      const face = document.createElement('span');
+      face.className = 'account-face';
+      for (const child of $('#google-account').children) face.append(child.cloneNode(true));
+      item.append(face);
+    } else {
+      const image = new Image();
+      image.alt = '';
+      image.src = 'google/' + (icon || label.toLowerCase()) + '.png';
+      item.append(image);
+    }
+    item.append(label);
+    $(editingApps || favorite ? '#favorites' : '#more-apps').append(item);
+  }
+  $('#more-group').hidden = !$('#more-apps').childElementCount;
+}
+editApps.onclick = () => { editingApps = !editingApps; renderApps(); };
+$('#google-apps').ontoggle = event => {
+  if (event.newState === 'closed' && editingApps) { editingApps = false; renderApps(); }
+};
+renderApps();
+const portrait = $('#google-account img');
+portrait.onerror = () => { portrait.hidden = true; };
+portrait.onload = () => { portrait.hidden = false; renderApps(); };
+let portraitOwner;
+function showAccount(email, hasAvatar) {
+  const url = email && hasAvatar ? site + '/api/friends/avatar' : '';
+  if (portraitOwner === email && (!url ? !portrait.hasAttribute("src") : portrait.src === url)) return;
+  portraitOwner = email;
+  portrait.hidden = true;
+  if (url) portrait.src = url;
+  else portrait.removeAttribute('src');
+  renderApps();
+}
+
 const flower = setupFlowers(document.createElement('fieldset'), $('#flower'));
 flower('Forget-me-not');
 
@@ -218,7 +288,8 @@ async function refresh(change) {
       await api('friends/' + (change.owner ? 'challenge-check' : 'daily-check'),change.email,
         {goal:change.goal,owner:change.owner,day,checked:change.checked});
     }
-    const {email,tracker,theme,appearance,flower:name} = await api('session');
+    const {email,hasAvatar,tracker,theme,appearance,flower:name} = await api('session');
+    showAccount(email, hasAvatar);
     alert.textContent = '';
     $('#open').href = site + (email ? '/' : location.protocol === 'chrome-extension:' ? '/?setup=chrome' : '/?signin=1');
     $('#open').textContent = email ? 'Open Resolve ↗' : 'Sign in or create account ↗';

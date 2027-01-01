@@ -86,6 +86,9 @@ assets.set('/privacy', ['privacy.html', 'text/html']);
 assets.set('/new-tab-preview.jpg', ['new-tab-preview.jpg', 'image/jpeg']);
 assets.set('/support', ['support.html', 'text/html']);
 assets.set('/help.css', ['help.css', 'text/css']);
+for (const icon of 'maps play youtube googleg gmail drive calendar translate docs sheets meet photos'.split(' ')) {
+  assets.set('/google/' + icon + '.png', ['google/' + icon + '.png', 'image/png']);
+}
 assets.set('/start', ['start.html', 'text/html']);
 for (const [file, type] of Object.entries({
   'dm.woff2': 'font/woff2', 'DM-Sans-LICENSE.txt':'text/plain',

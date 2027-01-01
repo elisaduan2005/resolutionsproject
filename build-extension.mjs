@@ -1,4 +1,4 @@
-import { mkdirSync, copyFileSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { cpSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -6,8 +6,14 @@ import { execFileSync } from 'node:child_process';
 const dir = mkdtempSync(join(tmpdir(),'resolve-extension-'));
 const output = new URL('./dist/',import.meta.url);
 mkdirSync(output,{recursive:true});
+copyFileSync(new URL('./extension-icon.png',import.meta.url),join(dir,'icon.png'));
+copyFileSync(new URL('./extension-worker.js',import.meta.url),join(dir,'extension-worker.js'));
+cpSync(new URL('./public/google/',import.meta.url),join(dir,'google'),{recursive:true});
 const manifest = {
-  manifest_version:3, name:'Resolve — Daily check-in', version:'1.0.0',
+  icons:{128:'icon.png'},
+  manifest_version:3, name:'Resolve — Daily check-in', version:'1.2.0',
+  background:{service_worker:'extension-worker.js'},
+  externally_connectable:{matches:['https://resolutionsproject.onrender.com/*']},
   description:'Check off today’s resolutions and see your friends’ progress on a scenic new tab.',
   chrome_url_overrides:{newtab:'start.html'},
   host_permissions:['https://resolutionsproject.onrender.com/*'],
@@ -18,5 +24,5 @@ for (const name of ['start.html','start.js','start.css','flowers.js','schedule.j
 }
 writeFileSync(join(dir,'style.css'),readFileSync(new URL('./public/style.css',import.meta.url),'utf8').replace(/^@import .*\n/,''));
 execFileSync('zip',['-q','-r','../'+dir.split('/').pop()+'.zip','.'],{cwd:dir});
-copyFileSync(dir+'.zip',new URL('resolve.zip',output));
+copyFileSync(dir+'.zip',new URL('resolve-'+manifest.version+'.zip',output));
 console.log('Unpacked:',dir);

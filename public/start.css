@@ -74,3 +74,39 @@ aside .row,aside p{color:var(--ink)}
 }
 @media(prefers-reduced-transparency:reduce){aside{background:var(--page)}}
 #choices [value=rotate]{grid-column:1/-1;padding:10px;background:var(--soft);color:var(--accent-hover);font-weight:600}
+
+header{right:3vw;z-index:3}
+.google-links{display:flex;align-items:center;gap:15px;margin-left:auto;font:13px Arial,sans-serif;text-shadow:0 1px 5px #171329}
+.google-links a,#google-apps a{color:inherit;text-decoration:none}
+.google-links a:hover{text-decoration:underline}
+#apps,#google-account,.account-face{display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:50%;padding:0;background:transparent;color:white}
+#apps:hover,body:has(#google-apps:popover-open) #apps,#google-account:hover{background:#ffffff24}
+#apps span{width:18px;height:18px;background:radial-gradient(circle,white 1.9px,transparent 2px) 0 0/6px 6px}
+#google-account,.account-face{position:relative;width:32px;height:32px;background:#505154}
+#google-account img,.account-face img{position:absolute;inset:0;width:100%;height:100%;border-radius:50%;object-fit:cover}
+#google-apps{position:fixed;inset:calc(3vw + 50px) 3vw auto auto;margin:0;border:0;border-radius:28px;padding:9px;background:#28292a;color:#e3e3e3;width:min(350px,94vw);max-height:min(440px,calc(100dvh - 105px));overflow:auto;scrollbar-width:thin;scrollbar-color:#555 transparent;box-shadow:0 8px 30px #0006;font:14px Arial,sans-serif}
+.app-group{background:#1b1b1b;border-radius:22px;padding:14px 8px 18px}
+.app-group+.app-group{margin-top:8px}
+.app-group strong{font:500 17px "Resolve Sans",sans-serif;margin-left:14px}
+.app-heading{display:flex;align-items:center;justify-content:space-between;padding-right:8px}
+#edit-apps{color:inherit;border:0;background:#38393b;border-radius:24px;padding:8px 15px;display:flex;align-items:center;font-size:14px}
+.app-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:12px}
+.app-grid a,.app-grid button{display:grid;justify-items:center;align-content:center;gap:10px;min-height:90px;padding:6px 0;border-radius:16px;font:14px Arial,sans-serif;color:inherit;background:transparent;border:none}
+.app-grid>*>img,.account-face{width:36px;height:36px}
+.app-grid button[aria-pressed=true]{background:#274366;outline:1px solid #98c7ff}
+.app-grid a:hover,.app-grid a:focus-visible,.app-grid button:hover,#edit-apps:hover{background:#ffffff21}
+@media(min-width:731px){
+  body.editorial{padding-top:calc(3vw + 60px)}
+  aside{max-height:calc(100svh - 6vw - 60px)}
+}
+@media(max-width:730px){
+  header{right:auto}
+  .google-links{width:100%;justify-content:flex-end}
+  #google-apps{top:130px;right:5%;max-height:calc(100dvh - 148px)}
+  body.quiet{padding-top:134px}
+}
+@media(max-width:370px){
+  #choose{font-size:0;gap:0}
+  #choose svg{width:18px;height:18px}
+}
+#apps:focus:not(:focus-visible){outline:none}
