@@ -1013,6 +1013,10 @@ function setupTour() {
       ? 'Choose Add to Chrome in the store, then confirm Add extension. Already installed? Open a new tab in the same Chrome profile where you signed in to Resolve.'
       : 'On a computer, open Resolve in Chrome, choose Add to Chrome and sign in with this account. You can keep checking in here on the web.'
   });
+  steps.splice(3, 0, {
+    preview:true, website:true, title:'Open the full website',
+    copy:'Click Open Resolve ↗ at the bottom of the new tab sidebar to edit goals, view your progress or message friends. Try it above. The website opens in another tab so you can finish this tour.'
+  });
   const sample = get('tab-sample');
   const dots = steps.map(() => element('i'));
   get('tour-dots').append(...dots);
@@ -1097,6 +1101,7 @@ function setupTour() {
     get('tour-step').textContent = (preview ? 'Chrome extension  ·  ' : 'Resolve tour  ·  ') + (step + 1) + ' of ' + steps.length;
     get('tour-title').textContent = steps[step].title;
     get('tour-copy').textContent = steps[step].copy;
+    get('tour-website').hidden = !steps[step].website;
     get('tour-install').hidden = !steps[step].install;
     get('tour-back').textContent = step ? '← Back' : 'Skip for now';
     next.textContent = step === steps.length - 1 ? 'Finish' : 'Next →';

@@ -2135,3 +2135,4 @@ button,input,textarea,select{font-family:inherit}
 #setup-flower label:has(:checked),#setup-flower label:hover{background:var(--soft);border-color:var(--accent)}
 
 #tour-install{display:flex;margin-top:16px;justify-content:center;text-decoration:none}
+#tour-website{display:flex;justify-content:center;padding:9px 10px;font-size:13px;text-decoration:none}
