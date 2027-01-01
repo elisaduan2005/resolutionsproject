@@ -220,6 +220,8 @@ async function refresh(change) {
     }
     const {email,tracker,theme,appearance,flower:name} = await api('session');
     alert.textContent = '';
+    $('#open').href = site + (email ? '/' : location.protocol === 'chrome-extension:' ? '/?setup=chrome' : '/?signin=1');
+    $('#open').textContent = email ? 'Open Resolve ↗' : 'Sign in or create account ↗';
     if (!email) return clear('Sign in to see your goals and friends.');
     document.documentElement.dataset.theme = theme === 'white' ? 'pink' : theme;
     document.documentElement.classList.toggle('dark',appearance === 'dark' ||

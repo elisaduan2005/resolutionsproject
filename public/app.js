@@ -8,7 +8,8 @@ import { createFriendsUI } from './friends.js';
 import { medals as medalCatalog } from './medals.js';
 
 const designPreview = location.search === '?preview=editorial';
-const sampleApi = designPreview || location.search === '?tour=1' ? tourData(new Date(), designPreview) : null;
+const quickTour = location.search === '?tour=quick';
+const sampleApi = designPreview || quickTour || location.search === '?tour=1' ? tourData(new Date(), designPreview) : null;
 const get = id => document.getElementById(id);
 const showMember = setupProfiles({ get, api, chooseUsername, accountHeader, element, icon, medalTile, pendingSaves: () => saveQueue, syncCompletion,
   confirmRemoval: (...args) => friendsUI.confirmRemoval(...args) });
@@ -95,7 +96,7 @@ async function api(path, data, headers = {}) {
   return result;
 }
 
-function save(confirmation) {
+function save(confirmation, afterSave) {
   if (!email) return;
   const owner = email;
   const snapshot = structuredClone(tracker);
@@ -106,6 +107,7 @@ function save(confirmation) {
       get('status').textContent = '';
       scheduleMedalRefresh();
       if (confirmation && email === owner) notify(confirmation);
+      if (email === owner) afterSave?.();
     }
     catch (error) { get('status').textContent = error.message; }
   });
@@ -974,27 +976,17 @@ flowerPicker.onchange = event => {
 const guideFlower = get('flower').querySelector('svg').cloneNode(true);
 guideFlower.querySelector('defs').remove();
 get('guide-flower').append(guideFlower);
-const exampleFlower = get('welcome-flower');
-
-function updateExample() {
-  const count = document.querySelectorAll('.example-list input:checked').length;
-  exampleFlower.querySelectorAll('use[href="#daisy"]').forEach((bloom, index) => {
-    bloom.classList.toggle('bloomed', index < count);
-  });
-  get('example-count').textContent = count + ' of 3 completed';
-}
-document.querySelector('.example-list').onchange = updateExample;
-updateExample();
-
 function setupTour() {
   const tour = get('tour');
   const steps = [
-    { tab: 'check-in', target: '#add', title: 'Start with one small goal',
-      copy: 'Choose Add resolution to set a goal, a start date, and a schedule. This tour uses sample data.' },
-    { tab: 'check-in', target: '#goal-friend-choices', title: 'Bring a friend along',
+    { preview:true, title:'Check in from a new tab',
+      copy:'With the Resolve Chrome extension installed, each new tab shows today’s goals. Try checking off “Read five pages” in this sample. Your own check-ins sync with Resolve.' },
+    { preview:true, scenes:true, title:'Pick a view you love',
+      copy:'Try a background above. In the extension, choose Background to rotate scenes hourly or use your own photo. Hide the sidebar when you want to focus.' },
+    { tab: 'check-in', target: '#add', title: 'Set a goal in Resolve',
+      copy: 'Sign in on the website in the same Chrome profile. Choose Add resolution to set a schedule. Your goal appears in the extension on the days it’s due.' },
+    { tab: 'check-in', editor:true, target: '#goal-friend-choices', title: 'Bring a friend along',
       copy: 'Select a friend to send an invitation, or leave everyone unchecked to keep the goal personal.' },
-    { tab: 'check-in', target: '#grid .check-in-box', title: 'Watch your flower grow',
-      copy: 'Try checking off “Read five pages” above. Select it again to undo your check-in.' },
     { tab: 'other-views', target: '#view-switch', title: 'See how far you’ve come',
       copy: 'Progress lists what you finished each day. Choose a date for details or filter by resolution.' },
     { tab: 'activity', target: '#add-friend', title: 'Cheer on your friends',
@@ -1006,8 +998,15 @@ function setupTour() {
     { page: '#settings', target: '#themes label:has(input:checked)', title: 'Make Resolve yours',
       copy: 'Open your profile menu and choose Settings to change your colors, username, or account details.' },
   ];
-  const practice = tour.querySelector('.tour-practice');
-  practice.prepend(guideFlower.cloneNode(true));
+  if (quickTour) {
+    steps.splice(2, steps.length - 2,
+      { tab:'activity', target:'#add-friend', title:'Cheer on your friends',
+        copy:'Invite a friend by username or link. See how you’re doing on the leaderboard and send kudos for a check-in.' },
+      { tab:'check-in', target:'#flower', title:'You’re all set!',
+        copy:'Check in here to grow your flower. If you installed Resolve, open a new Chrome tab to see today’s goals.' });
+    steps[0].copy = 'Try checking off “Read five pages” in this sample. Your real check-ins sync between the website and the Chrome extension.';
+  }
+  const sample = get('tab-sample');
   const dots = steps.map(() => element('i'));
   get('tour-dots').append(...dots);
   const check = get('tour-check');
@@ -1020,18 +1019,23 @@ function setupTour() {
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   function place() {
     if (!tour.open) return;
+    if (steps[step].preview) {
+      card.classList.remove('compact');
+      Object.assign(card.style, {left:'50%', top:'50%', maxHeight:'calc(100% - 24px)'});
+      return;
+    }
     const target = document.querySelector(steps[step].target) || get('flower').querySelector('svg');
     const width = tour.clientWidth;
     const height = tour.clientHeight;
     const gap = 25;
     const pad = 12;
     const w = card.offsetWidth;
-    if (step === 1) {
+    if (steps[step].editor) {
       // Scroll the editor independently so even a long invite list stays in view.
       editor.scrollTop = 0;
       if (width < 1110) editor.scrollTop = target.getBoundingClientRect().top - Math.min(100, height * .1);
     } else {
-      if (step !== 2) window.scrollTo(0, 0);
+      window.scrollTo(0, 0);
       target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
       const box = target.getBoundingClientRect();
       if (Math.max(box.left, width - box.right) < w + gap + pad && box.height < 100 &&
@@ -1043,7 +1047,7 @@ function setupTour() {
     const r = target.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
-    const paired = step === 1 && width >= 1110;
+    const paired = steps[step].editor && width >= 1110;
     const left = !paired && r.left - gap - pad >= w;
     const side = paired || left || width - r.right - gap - pad >= w;
     const below = height - r.bottom >= r.top;
@@ -1077,17 +1081,21 @@ function setupTour() {
   tour.addEventListener('close', () => location.replace('/'));
   function display(index) {
     step = index;
-    practice.hidden = step !== 2;
+    const preview = Boolean(steps[step].preview);
+    tour.classList.toggle('show-tab', preview);
+    sample.hidden = !preview;
+    get('sample-scenes').hidden = !steps[step].scenes;
+    highlight.hidden = pointer.hidden = preview;
     dots.forEach((dot, i) => dot.classList.toggle('active', i === step));
-    get('tour-step').textContent = 'Resolve tour  ·  ' + (step + 1) + ' of ' + steps.length;
+    get('tour-step').textContent = (preview ? 'Chrome extension  ·  ' : 'Resolve tour  ·  ') + (step + 1) + ' of ' + steps.length;
     get('tour-title').textContent = steps[step].title;
     get('tour-copy').textContent = steps[step].copy;
-    get('tour-back').textContent = step ? '← Back' : 'Skip';
+    get('tour-back').textContent = step ? '← Back' : 'Skip for now';
     next.textContent = step === steps.length - 1 ? 'Finish' : 'Next →';
     observer.disconnect();
     hideEditor();
     showTourPage(steps[step]);
-    if (step === 1) {
+    if (steps[step].editor) {
       editor.classList.add('tour-editor');
       openGoal();
       goalForm.elements.title.value = 'Read five pages';
@@ -1101,7 +1109,17 @@ function setupTour() {
     observer.observe(card);
     next.focus({ preventScroll: true });
   }
-  check.onclick = () => check.setAttribute('aria-pressed', String(check.getAttribute('aria-pressed') !== 'true'));
+  check.onclick = () => {
+    const done = check.getAttribute('aria-pressed') !== 'true';
+    check.setAttribute('aria-pressed', String(done));
+    get('sample-count').textContent = done ? '2 of 2 complete' : '1 of 2 complete';
+  };
+  for (const choice of get('sample-scenes').children) {
+    choice.onclick = () => {
+      sample.dataset.scene = choice.dataset.scene;
+      for (const option of choice.parentElement.children) option.setAttribute('aria-pressed', String(option === choice));
+    };
+  }
   get('tour-back').onclick = () => step ? display(step - 1) : tour.close();
   next.onclick = () => {
     if (step < steps.length - 1) return display(step + 1);
@@ -1117,9 +1135,10 @@ function setupTour() {
 }
 const startTour = sampleApi && !designPreview && setupTour();
 document.addEventListener('click', async event => {
-  if (!event.target.closest('[data-tour]') || !email || sampleApi) return;
+  const trigger = event.target.closest('[data-tour]');
+  if (!trigger || !email || sampleApi) return;
   await saveQueue;
-  location.assign('/?tour=1');
+  location.assign(trigger.dataset.tour === 'quick' ? '/?tour=quick' : '/?tour=1');
 });
 
 function setupDateDialog() {
@@ -1372,7 +1391,9 @@ goalForm.onsubmit = async event => {
   }
   if (editingId) tracker.goals = tracker.goals.map(item => item.id === editingId ? { ...goal, friendsVisible: item.friendsVisible, challenge: item.challenge } : item);
   else tracker.goals.push(goal);
-  save('Resolution saved.');
+  if (get('goal-dialog').dataset.firstGoal && !editingId && tracker.goals.length === 1) {
+    save(null, () => location.replace('/?tour=quick'));
+  } else save('Resolution saved.');
   get('goal-dialog').close();
   render();
 };
@@ -1657,7 +1678,44 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && email) scheduleMedalRefresh();
 });
 
+let chromeSetup = calendarReturn.get('setup') === 'chrome';
+try {
+  chromeSetup ||= sessionStorage.getItem('resolve-install') === 'yes';
+  sessionStorage.removeItem('resolve-install');
+} catch {}
+function connectChrome(store) {
+  if (!store || sampleApi) return;
+  const preview = ['localhost','127.0.0.1'].includes(location.hostname) && calendarReturn.get('preview') === 'chrome';
+  const install = get('welcome-install');
+  const banner = get('install-banner');
+  const url = preview ? '/?setup=chrome' : 'https://chromewebstore.google.com/detail/' + store.id;
+  install.href = banner.querySelector('a').href = url;
+  const next = get('install-next');
+  install.onclick = () => { next.hidden = false; };
+  next.querySelector('button').onclick = () => openAccount('register');
+  let dismissed = false;
+  banner.querySelector('button').onclick = () => { dismissed = banner.hidden = true; };
+  function display(installed) {
+    install.hidden = installed || (!preview && (!store.published || !window.chrome || navigator.userAgentData?.mobile));
+    get('welcome-register').hidden = !install.hidden;
+    if (install.hidden) next.hidden = true;
+    banner.hidden = dismissed || install.hidden;
+  }
+  function check() {
+    if (!window.chrome?.runtime?.sendMessage) return display(chromeSetup);
+    try {
+      chrome.runtime.sendMessage(store.id,{type:'resolve-installed'},reply => {
+        display(!chrome.runtime.lastError && reply === true);
+      });
+    } catch { display(chromeSetup); }
+  }
+  check();
+  window.addEventListener('focus',check);
+  document.addEventListener('visibilitychange',() => { if (!document.hidden) check(); });
+}
+
 function setupAccount(mode) {
+  get('chrome-note').hidden = !!email || !chromeSetup;
   accountMode = mode;
   get('account-error').textContent = '';
   const signedIn = Boolean(email);
@@ -1690,6 +1748,7 @@ get('welcome-login').onclick = () => openAccount();
 get('account').onclick = () => openAccount();
 get('switch-mode').onclick = () => setupAccount(accountMode === 'login' ? 'register' : 'login');
 get('google-signup').querySelector('a').onclick = () => {
+  if (chromeSetup) try { sessionStorage.setItem('resolve-install','yes'); } catch {}
   if (!googleEnabled || (plannerTab !== 'chat' && plannerTab !== 'check-in')) return;
   const link = plannerTab === 'chat' ? chatLink?.[0] || '#chat' : '#friend-resolutions';
   try { sessionStorage.setItem('resolve-open-friend-tab', link); } catch {}
@@ -1750,8 +1809,41 @@ async function loadFeedback(before) {
 }
 
 async function welcomeAccount(session) {
-  if (!session.username) await chooseUsername();
-  if (session.email === email) await friendsUI.promptInvite();
+  const firstTime = !session.username;
+  const ready = !firstTime || await chooseUsername();
+  if (session.email !== email) return;
+  if (friendsUI.hasInvite()) return friendsUI.promptInvite();
+  if (ready && !tracker.goals.length && (firstTime || chromeSetup)) {
+    const dialog = get('setup-flower');
+    const form = dialog.querySelector('form');
+    const error = form.querySelector('[role=alert]');
+    error.textContent = '';
+    form.querySelector('fieldset').replaceChildren(...Array.from(flowerPicker.querySelectorAll('label'),item => item.cloneNode(true)));
+    form.querySelector('button').onclick = () => dialog.close();
+    dialog.oncancel = event => { if (form.inert) event.preventDefault(); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const flower = form.elements.flower.value;
+      form.inert = true;
+      try {
+        await api('flower',{email,flower});
+        if (session.email !== email) return;
+        savedFlower = flower;
+        chooseFlower(flower);
+        dialog.close();
+        openGoal();
+        const editor = get('goal-dialog');
+        editor.dataset.firstGoal = 'true';
+        editor.addEventListener('close', () => delete editor.dataset.firstGoal, {once:true});
+        get('goal-heading').textContent = 'Your first resolution';
+      } catch (err) { error.textContent = err.message; }
+      finally { form.inert = false; }
+    };
+    dialog.showModal();
+  } else if (chromeSetup && tracker.goals.length) {
+    notify('Welcome back! Open a new tab to see your goals.');
+  }
+  chromeSetup = false;
 }
 
 function chooseUsername({ refreshPage = true } = {}) {
@@ -2742,6 +2834,7 @@ get('account').disabled = true;
 
 api('session').then(session => {
   googleEnabled = Boolean(session.googleEnabled);
+  connectChrome(session.chromeStore);
   if (session.email) applySession(session);
   else { get('welcome').hidden = false; document.body.classList.add('welcoming'); applyTheme('white'); void showPage(); }
   document.body.classList.remove('checking-session');
@@ -2753,7 +2846,12 @@ api('session').then(session => {
     for (const button of get('welcome').querySelectorAll('button')) button.disabled = false;
 
     if (startTour) return startTour();
-    if (session.email && !sampleApi && !session.username) await chooseUsername();
+    if (calendarReturn.has('setup') || calendarReturn.has('signin')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('setup');
+      url.searchParams.delete('signin');
+      history.replaceState(null,'',url);
+    }
     const googleError = new URLSearchParams(location.search).get('googleError');
     if (!email && new URLSearchParams(location.search).has('linkGoogle')) {
       openAccount(session.linkEmail ? 'link' : 'login');
@@ -2768,10 +2866,11 @@ api('session').then(session => {
         ? 'This tracker is linked to another Google account. Choose that account to sign in.'
         : 'Google sign-in could not be completed. Try again or use your email and password.';
       history.replaceState(null, '', '/');
-    } else if (friendsUI.hasInvite()) {
-      if (email) void friendsUI.promptInvite();
-      else openAccount('register');
-    }
+    } else if (email && !sampleApi) {
+      await welcomeAccount(session);
+    } else if (friendsUI.hasInvite() || chromeSetup) {
+      openAccount('register');
+    } else if (calendarReturn.has('signin')) openAccount();
     if (calendarReturn.has('calendar') || syncConsentError) {
       if (email && syncConsentError) openCalendarSync();
       history.replaceState(null, '', '/');
@@ -2802,21 +2901,3 @@ document.addEventListener('visibilitychange', async () => {
     render();
   } catch { /* Keep local progress when offline. */ }
 });
-
-const extensionInfo = get('extension-info');
-for (const trigger of document.querySelectorAll('[data-extension]')) {
-  trigger.onclick = () => extensionInfo.showModal();
-}
-extensionInfo.querySelector('button').onclick = () => extensionInfo.close();
-
-get('copy-start').onclick = async event => {
-  const button = event.currentTarget;
-  const url = extensionInfo.querySelector('a').href;
-  try {
-    await navigator.clipboard.writeText(url);
-    button.textContent = 'Copied!';
-    setTimeout(() => { button.textContent = 'Copy dashboard URL'; }, 2000);
-  } catch {
-    window.prompt('Copy this dashboard URL', url);
-  }
-};

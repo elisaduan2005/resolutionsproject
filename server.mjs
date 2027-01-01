@@ -83,6 +83,7 @@ const notificationEmail = await createNotificationEmail(db, {
 const friendActions = new Set(['follow', 'restore-completion', 'restore-resolution', 'hide-completion', 'avatar', 'create-group', 'challenge-chat', 'rename-group', 'delete-group', 'leave-group', 'username', 'invite', 'request', 'join', 'accept', 'decline', 'cancel', 'remove', 'share', 'new-resolution', 'edit-resolution', 'leave-resolution', 'delete-resolution', 'delete-completion', 'answer-resolution', 'messages', 'edit-message', 'delete-message', 'read-messages', 'clear-messages', 'kudos', 'daily-check', 'challenge-check', 'challenge-medals', 'ack-medals']);
 const assets = new Map([['/flowers.js', ['flowers.js', 'text/javascript']], ['/ui.js', ['ui.js', 'text/javascript']], ['/flower.svg', ['flower.svg', 'image/svg+xml']], ['/flower-unread.svg', ['flower-unread.svg', 'image/svg+xml']], ['/tour-data.js', ['tour-data.js', 'text/javascript']], ['/profiles.js', ['profiles.js', 'text/javascript']], ['/', ['index.html', 'text/html']], ['/favicon.png', ['favicon.png', 'image/png']], ['/favicon-unread.png', ['favicon-unread.png', 'image/png']], ['/style.css', ['style.css', 'text/css']], ['/app.js', ['app.js', 'text/javascript']], ['/schedule.js', ['schedule.js', 'text/javascript']], ['/medals.js', ['medals.js', 'text/javascript']], ['/friends.js', ['friends.js', 'text/javascript']], ['/friend-messages.js', ['friend-messages.js', 'text/javascript']]]);
 assets.set('/privacy', ['privacy.html', 'text/html']);
+assets.set('/new-tab-preview.jpg', ['new-tab-preview.jpg', 'image/jpeg']);
 assets.set('/support', ['support.html', 'text/html']);
 assets.set('/help.css', ['help.css', 'text/css']);
 assets.set('/start', ['start.html', 'text/html']);
@@ -96,6 +97,7 @@ for (const [file, type] of Object.entries({
 })) assets.set('/' + file, [file, type]);
 // Public Chrome Web Store ID. A local unpacked build can override it for testing.
 const extensionId = process.env.RESOLVE_EXTENSION_ID ?? 'flindgjejejdnjmdcjloffdnpjemgkno';
+const chromeStore = {id:extensionId, published:process.env.RESOLVE_STORE_PUBLISHED !== '0'};
 assets.set('/exceljs.js', ['../node_modules/exceljs/dist/exceljs.min.js', 'text/javascript']);
 assets.set('/workbook.js', ['workbook.js', 'text/javascript']);
 assets.set('/report.css', ['report.css', 'text/css']);
@@ -555,12 +557,12 @@ createServer(async (req, res) => {
         const now = Date.now();
         const renewed = await db.prepare('UPDATE sessions SET expires=? WHERE token=? AND expires>?')
           .run(now + lifetime * 1000, hash(token), now);
-        if (renewed.changes) return json(res, 200, { googleEnabled, ...await accountSession(account) },
+        if (renewed.changes) return json(res, 200, { googleEnabled, chromeStore, ...await accountSession(account) },
           { 'Set-Cookie': sessionCookie(token, lifetime) });
       }
       const pending = hexCookie(req, oauthCookieName('link'));
       const link = pending && await db.prepare('SELECT email FROM google_links WHERE token=? AND expires>?').get(hash(pending), Date.now());
-      return json(res, 200, { googleEnabled, linkEmail: link?.email });
+      return json(res, 200, { googleEnabled, chromeStore, linkEmail: link?.email });
     }
     if (req.method === 'GET' && path === '/calendar/resolve') {
       const target = account && await calendarDestination(account.id);
