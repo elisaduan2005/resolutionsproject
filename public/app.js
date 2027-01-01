@@ -1006,6 +1006,13 @@ function setupTour() {
         copy:'Check in here to grow your flower. If you installed Resolve, open a new Chrome tab to see today’s goals.' });
     steps[0].copy = 'Try checking off “Read five pages” in this sample. Your real check-ins sync between the website and the Chrome extension.';
   }
+  const desktopChrome = window.chrome && !navigator.userAgentData?.mobile && !/Android|iPhone|iPad/i.test(navigator.userAgent);
+  steps.unshift({
+    preview:true, install:desktopChrome, title:'Bring Resolve to Chrome',
+    copy:desktopChrome
+      ? 'Choose Add to Chrome in the store, then confirm Add extension. Already installed? Open a new tab in the same Chrome profile where you signed in to Resolve.'
+      : 'On a computer, open Resolve in Chrome, choose Add to Chrome and sign in with this account. You can keep checking in here on the web.'
+  });
   const sample = get('tab-sample');
   const dots = steps.map(() => element('i'));
   get('tour-dots').append(...dots);
@@ -1090,6 +1097,7 @@ function setupTour() {
     get('tour-step').textContent = (preview ? 'Chrome extension  ·  ' : 'Resolve tour  ·  ') + (step + 1) + ' of ' + steps.length;
     get('tour-title').textContent = steps[step].title;
     get('tour-copy').textContent = steps[step].copy;
+    get('tour-install').hidden = !steps[step].install;
     get('tour-back').textContent = step ? '← Back' : 'Skip for now';
     next.textContent = step === steps.length - 1 ? 'Finish' : 'Next →';
     observer.disconnect();
